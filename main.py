@@ -466,7 +466,7 @@ class AyazIcon(context:Context, private val name:String, private val tone:Int):V
           "list"->{for(y in listOf(5f,12f,19f)){circle(4f,y,0.8f);line(8f,y,21f,y)}}
           "full"->{path(4f,9f,4f,4f,9f,4f);path(15f,4f,20f,4f,20f,9f);path(20f,15f,20f,20f,15f,20f);path(9f,20f,4f,20f,4f,15f)}
           "restore"->{path(9f,4f,9f,9f,4f,9f);path(15f,4f,15f,9f,20f,9f);path(20f,15f,15f,15f,15f,20f);path(4f,15f,9f,15f,9f,20f)}
-          "star","star_on"->{val q=Path();for(i in 0..9){val a=-Math.PI/2+i*Math.PI/5;val r=if(i%2==0)10 else 4.8;val x=(12+cos(a)*r).toFloat();val y=(12+sin(a)*r).toFloat();if(i==0)q.moveTo(x,y)else q.lineTo(x,y)};q.close();if(name=="star_on")paint.style=Paint.Style.FILL;c.drawPath(q,paint);paint.style=Paint.Style.STROKE}
+          "star","star_on"->{val q=Path();for(i in 0..9){val a=-Math.PI/2+i*Math.PI/5;val r:Double=if(i%2==0)10.0 else 4.8;val x=(12+cos(a)*r).toFloat();val y=(12+sin(a)*r).toFloat();if(i==0)q.moveTo(x,y)else q.lineTo(x,y)};q.close();if(name=="star_on")paint.style=Paint.Style.FILL;c.drawPath(q,paint);paint.style=Paint.Style.STROKE}
           "refresh"->{c.drawArc(4f,4f,20f,20f,-45f,285f,false,paint);path(20f,3f,20f,9f,14f,9f)}
           "search"->{circle(10f,10f,6f);line(15f,15f,21f,21f)}
           "plus"->{line(12f,4f,12f,20f);line(4f,12f,20f,12f)}
