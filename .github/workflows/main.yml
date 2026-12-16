@@ -1,4 +1,4 @@
-name: ANDRO LEVO AYAZ V18 Ocean Ultra APK
+name: Andro Levo V16 AYAZ - Verified TV APK
 on:
   workflow_dispatch:
   push:
@@ -19,87 +19,1248 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Generate Android project
-        run: python3 main.py --self-test
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools platforms;android-34 build-tools;34.0.0
-      - name: SDK and wrapper
-        shell: bash
         run: |
-          set -euo pipefail
-          SDKMANAGER="$(command -v sdkmanager || true)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          fi
-          test -x "$SDKMANAGER"
-          test -f "$ANDROID_HOME/platforms/android-34/android.jar"
-          test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
-          gradle wrapper --gradle-version 8.7
-          chmod +x gradlew
-      - name: Tests and build
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug assembleRelease
-      - name: Verify packaged Android Auto registration
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
-          mkdir -p diagnostics
-          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > diagnostics/manifest.txt
-          grep -F 'com.google.android.gms.car.application' diagnostics/manifest.txt
-          grep -F 'android.media.browse.MediaBrowserService' diagnostics/manifest.txt
-          grep -F 'AndroLevoMediaService' diagnostics/manifest.txt
-          "$AAPT" dump xmltree "$APK" res/xml/automotive_app_desc.xml > diagnostics/automotive.txt
-          grep -F 'media' diagnostics/automotive.txt
-      - name: Publish Android Auto diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: AndroLevo-V18-AYAZ-Auto-Diagnostics
-          path: diagnostics/
-          if-no-files-found: warn
-      - name: Android Lint audit (non-blocking)
-        id: lint
-        continue-on-error: true
-        run: ./gradlew --no-daemon --stacktrace lintDebug
-      - name: Publish lint diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: AndroLevo-V18-AYAZ-Lint-Reports
-          path: |
-            app/build/reports/lint*
-            app/build/intermediates/lint_intermediate_text_report/**/lint-results*.txt
-          if-no-files-found: warn
-      - name: Lint status
-        if: steps.lint.outcome == 'failure'
-        run: echo "::warning::Lint audit failed. Review report before production use."
-      - name: Sign APK
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROLEVO_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROLEVO_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROLEVO_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROLEVO_KEY_ALIAS }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          else
-            STORE_PASSWORD=$(openssl rand -hex 24)
-            KEY_PASSWORD="$STORE_PASSWORD"
-            KEY_ALIAS=androlevo
-            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Andro Levo Test'
-            echo '::warning::Temporary signing key; configure secrets for upgradeable releases.'
-          fi
-          export STORE_PASSWORD KEY_PASSWORD
-          BT="$ANDROID_HOME/build-tools/34.0.0"
-          "$BT/zipalign" -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
-          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out dist/AndroLevo-V18-AYAZ-Ultra-release-signed.apk "$RUNNER_TEMP/aligned.apk"
-          "$BT/apksigner" verify --verbose dist/AndroLevo-V18-AYAZ-Ultra-release-signed.apk
-          cp app/build/outputs/apk/debug/app-debug.apk dist/AndroLevo-V18-AYAZ-Ultra-debug.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AndroLevo-V18-AYAZ-APKs
-          path: dist/*.apk
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64, gzip, json, xml.etree.ElementTree as ET
+          def put(p,s):
+              p=Path(p); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(s,encoding="utf-8")
+          put('app/build.gradle.kts',r'''plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+          android {
+            namespace = "com.androleve.auto"
+            compileSdk = 34
+            defaultConfig { applicationId = "com.androleve.auto"; minSdk = 26; targetSdk = 34; versionCode = 181; versionName = "16 Native Ultra AYAZ" }
+            packaging { jniLibs { useLegacyPackaging = true } }
+            compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+            kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+            implementation("androidx.media:media:1.7.0")
+            implementation("com.github.bumptech.glide:glide:4.16.0")
+            implementation("androidx.media3:media3-exoplayer:1.4.1")
+            implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+            implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
+            implementation("androidx.media3:media3-ui:1.4.1")
+            implementation("org.videolan.android:libvlc-all:3.6.5")
+            testImplementation("junit:junit:4.13.2")
+            testImplementation("org.json:json:20240303")
+          }''')
+          put('app/src/main/AndroidManifest.xml',r'''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          <uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/><uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/><uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+          <queries><package android:name="com.google.android.youtube"/><package android:name="com.google.android.apps.youtube.music"/><package android:name="com.google.android.apps.maps"/></queries>
+          <application android:label="ANDRO LEVO AYAZ" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.NoActionBar" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
+          <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc"/>
+          <activity android:name=".MainActivity" android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter><intent-filter><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH"/><category android:name="android.intent.category.DEFAULT"/></intent-filter></activity>
+          <activity android:name=".VlcActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout"/>
+          <activity android:name=".VideoPlayerActivity" android:exported="false"/>
+          <activity android:name=".WebMediaActivity" android:exported="false"/>
+          <service android:name=".AndroLevoMediaService" android:exported="true" android:foregroundServiceType="mediaPlayback"><intent-filter><action android:name="android.media.browse.MediaBrowserService"/></intent-filter></service>
+          </application></manifest>''')
+          put('app/src/main/assets/ayaz_turksat_names.json', gzip.decompress(base64.b64decode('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')).decode('utf-8'))
+          put('app/src/main/java/com/androleve/auto/AndroLevoMediaService.kt',r'''package com.androleve.auto
+          import android.app.*
+          import android.content.Intent
+          import android.os.Bundle
+          import android.net.Uri
+          import android.support.v4.media.*
+          import android.support.v4.media.session.*
+          import androidx.media.MediaBrowserServiceCompat
+          import androidx.media3.common.*
+          import androidx.media3.exoplayer.ExoPlayer
+          class AndroLevoMediaService:MediaBrowserServiceCompat(){
+           private lateinit var session:MediaSessionCompat
+           private lateinit var player:ExoPlayer
+           private val fallback=Channel("FIP Radyo","https://icecast.radiofrance.fr/fip-hifi.aac","Radyo")
+           private var channels=listOf(fallback)
+           private var current=0
+           private var loading=false
+           private val waiting=mutableListOf<Result<MutableList<MediaBrowserCompat.MediaItem>>>()
+           private val main=android.os.Handler(android.os.Looper.getMainLooper())
+           private var closed=false
+           private fun normalized(c:Channel)=java.text.Normalizer.normalize(c.title.trim().lowercase(java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFKC).replace(Regex("[ ]+")," ")
+           private fun id(c:Channel)=java.util.UUID.nameUUIDFromBytes(c.url.toByteArray()).toString()
+           private fun items()=channels.map{c->MediaBrowserCompat.MediaItem(MediaDescriptionCompat.Builder().setMediaId(id(c)).setTitle(c.title).setSubtitle("Canli radyo").apply{if(c.logo.startsWith("https://"))setIconUri(Uri.parse(c.logo))}.build(),MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)}.toMutableList()
+           private fun refresh(done:()->Unit){
+            if(loading){main.postDelayed({if(!closed)refresh(done)},300);return}
+            loading=true
+            Thread{
+             val cache=getSharedPreferences("catalog",0)
+             val old=cache.getString("radio","").orEmpty()
+             val raw=if(old.isNotBlank()&&System.currentTimeMillis()-cache.getLong("radio_time",0)<86400000L)old else runCatching{java.net.URL("https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/TR?hidebroken=true&limit=1000").openConnection().apply{connectTimeout=8000;readTimeout=10000}.getInputStream().bufferedReader().use{it.readText()}.also{org.json.JSONArray(it);cache.edit().putString("radio",it).putLong("radio_time",System.currentTimeMillis()).apply()}}.getOrDefault(old)
+             val list=runCatching{val arr=org.json.JSONArray(raw);(0 until arr.length()).map{val o=arr.getJSONObject(it);Channel(o.optString("name"),o.optString("url_resolved"),"Radyo",o.optString("favicon"))}}.getOrDefault(emptyList())+M3uParser.parse(cache.getString("custom_radio","").orEmpty())+fallback
+             val usage=getSharedPreferences("channel_usage",0)
+             val sorted=list.filter{it.url.startsWith("https://")&&it.title.isNotBlank()}.distinctBy{it.url}.sortedWith(compareByDescending<Channel>{usage.getLong(it.url,0)}.thenByDescending{it.logo.startsWith("https://")}.thenBy{it.title}).distinctBy{normalized(it)}.take(500)
+             main.post{if(!closed){val previous=channels.getOrNull(current)?.url;channels=sorted;current=channels.indexOfFirst{it.url==previous}.coerceAtLeast(0);loading=false;done()}}
+            }.start()
+           }
+           override fun onCreate(){super.onCreate();player=ExoPlayer.Builder(this).build();player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),true);player.setHandleAudioBecomingNoisy(true)
+           session=MediaSessionCompat(this,"AndroLevo");session.setSessionActivity(PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT));session.setCallback(object:MediaSessionCompat.Callback(){
+           override fun onPlay(){if(player.mediaItemCount==0)play(current)else{foreground();player.play()}}
+           override fun onPause(){player.pause()}
+           override fun onStop(){player.stop();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()}
+           override fun onSkipToNext(){play((current+1)%channels.size)}
+           override fun onSkipToPrevious(){play((current+channels.size-1)%channels.size)}
+           override fun onPlayFromMediaId(mediaId:String?,extras:Bundle?){val n=channels.indexOfFirst{id(it)==mediaId};if(n>=0)play(n)}
+           override fun onPlayFromSearch(query:String?,extras:Bundle?){refresh{val n=if(query.isNullOrBlank())0 else channels.indexOfFirst{it.title.contains(query,true)};if(n>=0)play(n)else session.setPlaybackState(PlaybackStateCompat.Builder().setState(PlaybackStateCompat.STATE_ERROR,0,0f).setErrorMessage("Radyo bulunamadi").build())}}
+           });session.isActive=true;sessionToken=session.sessionToken
+           player.addListener(object:Player.Listener{override fun onEvents(p:Player,events:Player.Events){state()}});state()
+           }
+           private fun state(){val status=when{player.playerError!=null->PlaybackStateCompat.STATE_ERROR;player.playbackState==Player.STATE_BUFFERING->PlaybackStateCompat.STATE_BUFFERING;player.isPlaying->PlaybackStateCompat.STATE_PLAYING;player.playbackState==Player.STATE_IDLE->PlaybackStateCompat.STATE_STOPPED;else->PlaybackStateCompat.STATE_PAUSED};session.setPlaybackState(PlaybackStateCompat.Builder().setActions(PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_STOP or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH).setState(status,0,if(player.isPlaying)1f else 0f).build())}
+           private fun foreground(){val nm=getSystemService(NotificationManager::class.java);nm.createNotificationChannel(NotificationChannel("media","Medya",NotificationManager.IMPORTANCE_LOW));startForeground(1,Notification.Builder(this,"media").setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(channels[current].title).setContentIntent(session.controller.sessionActivity).setOngoing(true).build())}
+           private fun play(n:Int){current=n;val c=channels[n];foreground();session.setMetadata(MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID,id(c)).putString(MediaMetadataCompat.METADATA_KEY_TITLE,c.title).putString(MediaMetadataCompat.METADATA_KEY_ART_URI,c.logo).build());player.setMediaItem(MediaItem.fromUri(c.url));player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO,true).build();player.prepare();player.play();val u=getSharedPreferences("channel_usage",0);u.edit().putLong(c.url,u.getLong(c.url,0)+1).apply()}
+           override fun onGetRoot(p:String,u:Int,h:Bundle?):BrowserRoot?{if(packageManager.getPackagesForUid(u)?.contains(p)!=true)return null;return BrowserRoot("root",null)}
+           override fun onLoadChildren(id:String,r:Result<MutableList<MediaBrowserCompat.MediaItem>>){if(id!="root"){r.sendResult(mutableListOf());return};r.detach();refresh{r.sendResult(items())}}
+           override fun onDestroy(){closed=true;main.removeCallbacksAndMessages(null);player.release();session.release();super.onDestroy()}
+          }
+          ''')
+          put('app/src/main/java/com/androleve/auto/AyazIcons.kt',r'''package com.androleve.auto
+          
+          import android.content.Context
+          import android.graphics.*
+          import android.graphics.drawable.GradientDrawable
+          import android.view.View
+          import android.view.Gravity
+          import android.widget.*
+          import kotlin.math.*
+          
+          /** Original, consistent vector symbols on a 24x24 design grid. */
+          class AyazIcon(context:Context, private val name:String, private val tone:Int):View(context){
+              private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{color=tone;strokeWidth=1.9f;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND;style=Paint.Style.STROKE}
+              override fun onDraw(c:Canvas){
+                  super.onDraw(c);val side=min(width,height)*0.52f;val s=side/24f;c.save();c.translate((width-side)/2,(height-side)/2);c.scale(s,s)
+                  fun line(a:Float,b:Float,d:Float,e:Float)=c.drawLine(a,b,d,e,paint)
+                  fun path(vararg p:Float){val q=Path();q.moveTo(p[0],p[1]);for(i in 2 until p.size step 2)q.lineTo(p[i],p[i+1]);c.drawPath(q,paint)}
+                  fun circle(x:Float,y:Float,r:Float)=c.drawCircle(x,y,r,paint)
+                  when(name){
+                    "home"->{path(3f,10f,12f,3f,21f,10f);path(5f,10f,5f,21f,10f,21f,10f,15f,14f,15f,14f,21f,19f,21f,19f,10f)}
+                    "back"->{path(11f,5f,4f,12f,11f,19f);line(4f,12f,21f,12f)}
+                    "forward"->{path(13f,5f,20f,12f,13f,19f);line(3f,12f,20f,12f)}
+                    "previous"->{line(4f,5f,4f,19f);path(19f,5f,7f,12f,19f,19f,19f,5f)}
+                    "next"->{line(20f,5f,20f,19f);path(5f,5f,17f,12f,5f,19f,5f,5f)}
+                    "list"->{for(y in listOf(5f,12f,19f)){circle(4f,y,0.8f);line(8f,y,21f,y)}}
+                    "full"->{path(4f,9f,4f,4f,9f,4f);path(15f,4f,20f,4f,20f,9f);path(20f,15f,20f,20f,15f,20f);path(9f,20f,4f,20f,4f,15f)}
+                    "restore"->{path(9f,4f,9f,9f,4f,9f);path(15f,4f,15f,9f,20f,9f);path(20f,15f,15f,15f,15f,20f);path(4f,15f,9f,15f,9f,20f)}
+                    "star","star_on"->{val q=Path();for(i in 0..9){val a=-Math.PI/2+i*Math.PI/5;val r:Double=if(i%2==0)10.0 else 4.8;val x=(12+cos(a)*r).toFloat();val y=(12+sin(a)*r).toFloat();if(i==0)q.moveTo(x,y)else q.lineTo(x,y)};q.close();if(name=="star_on")paint.style=Paint.Style.FILL;c.drawPath(q,paint);paint.style=Paint.Style.STROKE}
+                    "refresh"->{c.drawArc(4f,4f,20f,20f,-45f,285f,false,paint);path(20f,3f,20f,9f,14f,9f)}
+                    "search"->{circle(10f,10f,6f);line(15f,15f,21f,21f)}
+                    "plus"->{line(12f,4f,12f,20f);line(4f,12f,20f,12f)}
+                    "play"->{path(7f,4f,21f,12f,7f,20f,7f,4f)}
+                    "pause"->{line(8f,5f,8f,19f);line(16f,5f,16f,19f)}
+                    "sort"->{path(3f,8f,7f,4f,11f,8f);line(7f,4f,7f,20f);path(13f,16f,17f,20f,21f,16f);line(17f,4f,17f,20f)}
+                    "up"->{path(5f,13f,12f,6f,19f,13f);line(12f,6f,12f,21f)}
+                    "down"->{path(5f,11f,12f,18f,19f,11f);line(12f,3f,12f,18f)}
+                    "filter"->{path(3f,4f,21f,4f,15f,12f,15f,19f,9f,21f,9f,12f,3f,4f)}
+                    "backup"->{path(4f,15f,4f,21f,20f,21f,20f,15f);path(7f,9f,12f,4f,17f,9f);line(12f,4f,12f,16f)}
+                    "mic"->{c.drawRoundRect(9f,3f,15f,15f,3f,3f,paint);c.drawArc(6f,7f,18f,19f,0f,180f,false,paint);line(12f,19f,12f,22f)}
+                    "satellite"->{c.drawArc(3f,3f,19f,19f,0f,90f,false,paint);line(5f,19f,19f,5f);circle(19f,5f,1.5f);line(12f,18f,12f,22f);line(6f,22f,18f,22f)}
+                    "volume","mute"->{path(3f,9f,7f,9f,12f,5f,12f,19f,7f,15f,3f,15f,3f,9f);if(name=="mute"){line(16f,9f,21f,15f);line(21f,9f,16f,15f)}else{c.drawArc(10f,7f,20f,17f,-60f,120f,false,paint);c.drawArc(8f,3f,24f,21f,-55f,110f,false,paint)}}
+                    "warning"->{path(12f,3f,22f,21f,2f,21f,12f,3f);line(12f,9f,12f,14f);circle(12f,17f,.75f)}
+                    "vlc"->{path(12f,3f,19f,19f,5f,19f,12f,3f);line(3f,21f,21f,21f);line(8f,12f,16f,12f);line(6f,16f,18f,16f)}
+                    "seekback"->{c.drawArc(4f,4f,20f,20f,35f,285f,false,paint);path(4f,3f,4f,9f,10f,9f);line(8f,12f,15f,12f)}
+                    "seekforward"->{c.drawArc(4f,4f,20f,20f,215f,285f,false,paint);path(20f,3f,20f,9f,14f,9f);line(8f,12f,15f,12f)}
+                    "save"->{path(4f,3f,19f,3f,21f,5f,21f,21f,3f,21f,3f,4f,4f,3f);path(7f,3f,7f,10f,17f,10f,17f,3f);path(7f,21f,7f,14f,17f,14f,17f,21f)}
+                    "check"->{path(4f,12f,10f,18f,20f,6f)}
+                    "close"->{line(5f,5f,19f,19f);line(19f,5f,5f,19f)}
+                    "edit"->{path(4f,16f,16f,4f,20f,8f,8f,20f,4f,20f,4f,16f)}
+                    "eye"->{path(2f,12f,7f,7f,12f,5f,17f,7f,22f,12f,17f,17f,12f,19f,7f,17f,2f,12f);circle(12f,12f,3f)}
+                    "tv"->{c.drawRoundRect(3f,5f,21f,18f,2f,2f,paint);line(12f,18f,12f,22f);line(8f,22f,16f,22f)}
+                    "video","media"->{c.drawRoundRect(3f,5f,21f,19f,2f,2f,paint);path(10f,9f,16f,12f,10f,15f,10f,9f)}
+                    "music"->{line(10f,5f,10f,18f);line(10f,5f,20f,3f);line(20f,3f,20f,15f);c.drawOval(4f,16f,10f,21f,paint);c.drawOval(14f,13f,20f,18f,paint)}
+                    "phone"->{c.drawRoundRect(6f,2f,18f,22f,2f,2f,paint);line(10f,18f,14f,18f)}
+                    "cast"->{path(3f,8f,3f,4f,21f,4f,21f,20f,12f,20f);c.drawArc(-6f,10f,14f,30f,-90f,90f,false,paint);c.drawArc(-2f,14f,10f,26f,-90f,90f,false,paint);circle(3f,21f,.8f)}
+                    "radio"->{c.drawRoundRect(3f,8f,21f,21f,2f,2f,paint);line(5f,8f,19f,2f);circle(8f,15f,3f);line(14f,12f,18f,12f);line(14f,16f,18f,16f)}
+                    "web"->{circle(12f,12f,9f);c.drawOval(8f,3f,16f,21f,paint);line(3f,12f,21f,12f)}
+                    "map"->{c.drawArc(5f,3f,19f,17f,0f,-180f,false,paint);path(5f,10f,7f,15f,12f,22f,17f,15f,19f,10f);circle(12f,10f,2.5f)}
+                    "car"->{path(4f,11f,6f,5f,18f,5f,20f,11f);c.drawRoundRect(3f,11f,21f,19f,2f,2f,paint);line(6f,19f,6f,22f);line(18f,19f,18f,22f);line(6f,15f,9f,15f);line(15f,15f,18f,15f)}
+                    "fuel"->{c.drawRoundRect(4f,4f,14f,21f,1f,1f,paint);c.drawRect(6f,6f,12f,11f,paint);path(14f,13f,17f,13f,17f,19f,20f,19f,20f,8f,17f,5f)}
+                    "parking"->{path(7f,21f,7f,4f,15f,4f,19f,8f,19f,12f,15f,15f,7f,15f)}
+                    "charge"->{path(13f,2f,5f,14f,11f,14f,10f,22f,20f,9f,13f,9f,13f,2f)}
+                    "coffee"->{path(4f,7f,17f,7f,17f,15f,14f,19f,7f,19f,4f,15f,4f,7f);c.drawArc(14f,8f,22f,16f,-90f,180f,false,paint);line(3f,22f,19f,22f)}
+                    "settings"->{circle(12f,12f,4f);circle(12f,12f,8f);for(i in 0..7){val a=i*Math.PI/4;line((12+cos(a)*8).toFloat(),(12+sin(a)*8).toFloat(),(12+cos(a)*10).toFloat(),(12+sin(a)*10).toFloat())}}
+                    "menu"->{for(y in listOf(5f,12f,19f))line(4f,y,20f,y)}
+                    else->{circle(12f,12f,9f);line(12f,11f,12f,18f);circle(12f,6f,0.8f)}
+                  };c.restore()
+              }
+          }
+          ''')
+          put('app/src/main/java/com/androleve/auto/AyazNavigation.kt',r'''package com.androleve.auto
+          
+          import android.app.Activity
+          import android.graphics.Rect
+          import android.graphics.drawable.GradientDrawable
+          import android.graphics.drawable.RippleDrawable
+          import android.content.res.ColorStateList
+          import android.os.Handler
+          import android.os.Looper
+          import android.os.SystemClock
+          import android.view.*
+          import android.widget.*
+          import kotlin.math.abs
+          
+          data class AyazAction(val icon:String,val label:String,val invoke:()->Unit)
+          object AyazNavSpec {
+              const val SIZE_DP=52
+              const val HOLD_MS=2000L
+              const val HIDE_MS=500L
+              const val DOUBLE_TAP_MS=350L
+              fun columns(widthDp:Int,count:Int)=((widthDp-16)/58).coerceIn(1,count.coerceAtLeast(1))
+          }
+          fun Activity.ayazDp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
+          fun Activity.ayazButton(action:AyazAction,tone:Int=0xffd6f5ff.toInt()):View=AyazIcon(this,action.icon,tone).apply{
+              contentDescription=action.label;tooltipText=action.label;isClickable=true;isFocusable=true
+              val shape=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xff263c4d.toInt(),0xff101923.toInt())).apply{
+                  cornerRadius=ayazDp(14).toFloat();setStroke(ayazDp(1),0xff527488.toInt())
+              }
+              background=RippleDrawable(ColorStateList.valueOf(0x553cc9ed),shape,null)
+              minimumWidth=ayazDp(AyazNavSpec.SIZE_DP);minimumHeight=ayazDp(AyazNavSpec.SIZE_DP)
+              layoutParams=LinearLayout.LayoutParams(ayazDp(AyazNavSpec.SIZE_DP),ayazDp(AyazNavSpec.SIZE_DP))
+              setOnClickListener{action.invoke()}
+          }
+          
+          /** App-controlled navigation overlay. The same size and drawing system is shared by all sections. */
+          class AyazNavigation(private val activity:Activity,private val host:FrameLayout,private val persistent:()->Boolean={false}){
+              private val handler=Handler(Looper.getMainLooper())
+              private var bar:LinearLayout?=null
+              private var actions:List<AyazAction> = emptyList()
+              private var down=false;private var inside=false;private var held=false;private var moved=false
+              private var x=0f;private var y=0f;private var lastTap=0L;private var lastX=0f;private var lastY=0f
+              private val hide=Runnable{if(!down&&!persistent())bar?.visibility=View.GONE}
+              private val hold=Runnable{if(down&&!inside&&!moved){held=true;lastTap=0;show(false)}}
+              private fun dp(n:Int)=activity.ayazDp(n)
+          
+              fun install(newActions:List<AyazAction>,keepVisible:Boolean=false){
+                  val visible=keepVisible||bar?.visibility==View.VISIBLE||persistent()
+                  bar?.let{host.removeView(it)};actions=newActions
+                  val box=LinearLayout(activity).apply{
+                      orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER;setPadding(dp(4),dp(4),dp(4),dp(4))
+                      background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xf0111821.toInt(),0xe9172734.toInt())).apply{cornerRadius=dp(16).toFloat();setStroke(dp(1),0xff42657b.toInt())}
+                  }
+                  val width=if(host.width>0)(host.width/activity.resources.displayMetrics.density).toInt() else activity.resources.configuration.screenWidthDp
+                  for(chunk in actions.chunked(AyazNavSpec.columns(width,actions.size))){
+                      val row=LinearLayout(activity).apply{gravity=Gravity.CENTER;orientation=LinearLayout.HORIZONTAL}
+                      for(a in chunk){
+                          val button=activity.ayazButton(AyazAction(a.icon,a.label){a.invoke();if(bar===box){down=false;hideLater()}})
+                          row.addView(button,LinearLayout.LayoutParams(dp(AyazNavSpec.SIZE_DP),dp(AyazNavSpec.SIZE_DP)).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})
+                      }
+                      box.addView(row,LinearLayout.LayoutParams(-1,-2))
+                  }
+                  host.addView(box,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply{setMargins(dp(4),0,dp(4),dp(4))})
+                  bar=box;box.visibility=if(visible)View.VISIBLE else View.GONE
+                  if(visible)hideLater()
+              }
+              fun reflow(){if(actions.isNotEmpty())install(actions)}
+              fun bringToFront(){bar?.bringToFront()}
+              fun show(autoHide:Boolean=true){bar?.apply{bringToFront();visibility=View.VISIBLE;alpha=1f};handler.removeCallbacks(hide);if(autoHide)hideLater()}
+              private fun hideLater(){handler.removeCallbacks(hide);if(!persistent())handler.postDelayed(hide,AyazNavSpec.HIDE_MS)}
+              fun clear(){handler.removeCallbacksAndMessages(null);bar?.let{host.removeView(it)};bar=null;actions=emptyList();down=false;inside=false;held=false;moved=false;lastTap=0}
+              fun pause(){handler.removeCallbacks(hold);down=false;held=false;hideLater()}
+              /** True means consume this UP, after dispatching CANCEL to the underlying view. */
+              fun observe(ev:MotionEvent):Boolean{
+                  if(bar==null)return false
+                  when(ev.actionMasked){
+                      MotionEvent.ACTION_DOWN->{
+                          x=ev.rawX;y=ev.rawY;down=true;held=false;moved=false
+                          val rect=Rect();inside=bar?.let{it.visibility==View.VISIBLE&&it.getGlobalVisibleRect(rect)&&rect.contains(x.toInt(),y.toInt())}==true
+                          handler.removeCallbacks(hide);handler.removeCallbacks(hold)
+                          if(!inside)handler.postDelayed(hold,AyazNavSpec.HOLD_MS)else lastTap=0
+                      }
+                      MotionEvent.ACTION_POINTER_DOWN->{moved=true;lastTap=0;handler.removeCallbacks(hold)}
+                      MotionEvent.ACTION_MOVE->{if(abs(ev.rawX-x)>dp(14)||abs(ev.rawY-y)>dp(14)){moved=true;lastTap=0;handler.removeCallbacks(hold)}}
+                      MotionEvent.ACTION_CANCEL->{handler.removeCallbacks(hold);down=false;held=false;lastTap=0;hideLater()}
+                      MotionEvent.ACTION_UP->{
+                          handler.removeCallbacks(hold);down=false
+                          if(held&&!inside){held=false;hideLater();return true}
+                          if(!inside&&!moved&&abs(ev.rawX-x)<=dp(14)&&abs(ev.rawY-y)<=dp(14)){
+                              val now=SystemClock.elapsedRealtime()
+                              if(lastTap>0&&now-lastTap<=AyazNavSpec.DOUBLE_TAP_MS&&abs(x-lastX)<=dp(40)&&abs(y-lastY)<=dp(40)){
+                                  lastTap=0;show();return true
+                              }
+                              lastTap=now;lastX=x;lastY=y
+                          }
+                          hideLater()
+                      }
+                  }
+                  return false
+              }
+          }
+          ''')
+          put('app/src/main/java/com/androleve/auto/AyazTvCatalog.kt',r'''package com.androleve.auto
+          
+          import android.content.Context
+          import android.os.Handler
+          import android.os.Looper
+          import android.graphics.SurfaceTexture
+          import android.view.Surface
+          import androidx.media3.common.MediaItem
+          import androidx.media3.common.Player
+          import androidx.media3.common.PlaybackException
+          import androidx.media3.exoplayer.ExoPlayer
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.net.URI
+          import java.net.URL
+          import java.security.MessageDigest
+          import java.text.Collator
+          import java.text.Normalizer
+          import java.util.Locale
+          
+          object AyazTvIdentity {
+              val locale=Locale("tr","TR")
+              fun title(raw:String):String {
+                  var t=raw.trim().trimEnd('.').trim()
+                  val suffix=Regex("(?i)\\s*(?:\\((?:[0-9]{3,4}p|[248]k|HD|SD|FHD|UHD|geo-blocked|not 24/7)\\)|\\[(?:[0-9]{3,4}p|HD|SD|FHD|UHD)\\]|\\s+(?:HD|SD|FHD|UHD|4K|FULL HD))$")
+                  while(true){val next=t.replace(suffix,"").trim();if(next==t)return t;t=next}
+              }
+              fun fold(raw:String)=Normalizer.normalize(raw.replace('ı','i').replace('İ','I').uppercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"")
+              fun id(raw:String)="tv:"+fold(title(raw)).replace(Regex("\\s+"),"")
+              fun allowed(url:String):Boolean=runCatching{val u=URI(url);u.scheme.equals("https",true)&&u.host!=null&&u.userInfo==null&&url.length<=8192}.getOrDefault(false)
+              fun digest(s:String)=MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 255)}
+              fun <T> alphabet(items:List<T>,name:(T)->String):List<T>{val c=Collator.getInstance(locale);return items.sortedWith(Comparator{a,b->val k=c.compare(name(a),name(b));if(k!=0)k else name(a).compareTo(name(b))})}
+          }
+          
+          /** TV-specific parser; the original V16 radio M3U parser is not changed. */
+          object AyazM3u {
+              private fun comma(s:String):Int {var quoted=false;for(i in s.indices){when(s[i]){'"'->quoted=!quoted;','->if(!quoted)return i}};return -1}
+              private fun attr(s:String,key:String)=Regex(Regex.escape(key)+"=\"([^\"]*)\"",RegexOption.IGNORE_CASE).find(s)?.groupValues?.get(1).orEmpty()
+              fun parse(raw:String):List<Channel>{
+                  var name="";var group="Diğer";var logo="";var restricted=false
+                  val result=mutableListOf<Channel>()
+                  for(line0 in raw.lineSequence()){
+                      val line=line0.trim()
+                      when{
+                          line.startsWith("#EXTINF",true)->{
+                              val split=comma(line);val meta=if(split<0)line else line.substring(0,split)
+                              name=if(split<0)attr(meta,"tvg-name")else line.substring(split+1).trim().ifBlank{attr(meta,"tvg-name")}
+                              group=attr(meta,"group-title").ifBlank{"Diğer"};logo=attr(meta,"tvg-logo");restricted=false
+                          }
+                          line.startsWith("#KODIPROP",true)&&line.contains("license",true)->restricted=true
+                          line.startsWith("#EXTVLCOPT",true)||line.startsWith("#EXTHTTP",true)->restricted=true
+                          line.startsWith("https://",true)||line.startsWith("http://",true)->{
+                              val title=AyazTvIdentity.title(name)
+                              if(!restricted&&title.isNotBlank()&&AyazTvIdentity.allowed(line)&&!group.contains("adult",true)&&!group.contains("xxx",true)){
+                                  result.add(Channel(title,line,group,logo.takeIf(AyazTvIdentity::allowed).orEmpty()))
+                              }
+                              name="";group="Diğer";logo="";restricted=false
+                          }
+                      }
+                  }
+                  return result
+              }
+          }
+          data class AyazTvEntry(val id:String,val title:String,val sources:List<Channel>,val satellite:Boolean){
+              val logo:String get()=sources.firstOrNull{it.logo.isNotBlank()}?.logo.orEmpty()
+          }
+          object AyazTvMerge{
+              fun merge(input:List<Channel>,satellite:Map<String,String>):List<AyazTvEntry>{
+                  val groups=input.filter{it.title.isNotBlank()&&AyazTvIdentity.allowed(it.url)}.groupBy{AyazTvIdentity.id(it.title)}
+                  return AyazTvIdentity.alphabet(groups.map{(id,sources)->
+                      val distinct=sources.distinctBy{it.url}
+                      val title=satellite[id]?:AyazTvIdentity.title(distinct.first().title)
+                      AyazTvEntry(id,title,distinct,id in satellite)
+                  }){it.title}
+              }
+          }
+          data class AyazLineup16(val approved:Boolean=false,val order:List<String> = emptyList(),val favorites:Set<String> = emptySet()){
+              fun <T> apply(items:List<T>,id:(T)->String,name:(T)->String):List<T>{
+                  val alphabetical=AyazTvIdentity.alphabet(items,name)
+                  if(!approved)return alphabetical
+                  val map=alphabetical.associateBy(id)
+                  return order.mapNotNull{map[it]}
+              }
+              fun json()=JSONObject().put("version",1).put("approved",approved).put("order",JSONArray(order)).put("favorites",JSONArray(favorites.sorted()))
+              companion object{
+                  fun fromJson(o:JSONObject):AyazLineup16{
+                      require(o.getInt("version")==1)
+                      fun ids(key:String):List<String>{val a=o.getJSONArray(key);require(a.length()<=20000);return (0 until a.length()).map{a.getString(it).also{v->require(v.startsWith("tv:")&&v.length in 4..512)}}.distinct()}
+                      val order=ids("order");return AyazLineup16(o.getBoolean("approved"),order,ids("favorites").filter{it in order}.toSet())
+                  }
+                  fun encode(s:AyazLineup16):String{val body=s.json().toString();return JSONObject().put("format","AYAZ_V16_CHANNEL_LIST").put("sha256",AyazTvIdentity.digest(body)).put("payload",body).toString(2)}
+                  fun decode(text:String):AyazLineup16{require(text.length<=2_000_000);val o=JSONObject(text);require(o.getString("format")=="AYAZ_V16_CHANNEL_LIST");val body=o.getString("payload");require(AyazTvIdentity.digest(body)==o.getString("sha256"));return fromJson(JSONObject(body))}
+              }
+          }
+          class AyazLineupStore16(context:Context){
+              private val prefs=context.getSharedPreferences("ayaz_v16_lineup",Context.MODE_PRIVATE)
+              fun load()=runCatching{AyazLineup16.fromJson(JSONObject(prefs.getString("state","").orEmpty()))}.getOrDefault(AyazLineup16())
+              fun hasProfile()=prefs.contains("state")
+              fun save(value:AyazLineup16)=prefs.edit().putString("state",value.json().toString()).commit()
+          }
+          
+          /** Candidates are separate from the playable list. Only a recent successful video-frame test qualifies. */
+          class AyazTvRepository(private val context:Context){
+              private val sources=context.getSharedPreferences("ayaz_v16_sources",Context.MODE_PRIVATE)
+              private val status=context.getSharedPreferences("ayaz_v16_probe",Context.MODE_PRIVATE)
+              private val legacy=context.getSharedPreferences("catalog",Context.MODE_PRIVATE)
+              private val main=Handler(Looper.getMainLooper())
+              val satellite:Map<String,String> by lazy{
+                  val data=JSONArray(context.assets.open("ayaz_turksat_names.json").bufferedReader().use{it.readText()})
+                  (0 until data.length()).map{data.getJSONObject(it)}.filter{it.optString("format")!="RD"}.associate{AyazTvIdentity.id(it.getString("name")) to AyazTvIdentity.title(it.getString("name"))}
+              }
+              private fun channelJson(list:List<Channel>)=JSONArray(list.map{JSONObject().put("title",it.title).put("url",it.url).put("group",it.group).put("logo",it.logo)}).toString()
+              private fun decode(raw:String)=runCatching{val a=JSONArray(raw);(0 until a.length()).map{val o=a.getJSONObject(it);Channel(o.getString("title"),o.getString("url"),o.optString("group","Diğer"),o.optString("logo"))}}.getOrDefault(emptyList())
+              private fun manual()=decode(sources.getString("manual","").orEmpty())+AyazM3u.parse(legacy.getString("custom_tv","").orEmpty()+"\n"+legacy.getString("custom","").orEmpty())
+              fun addManual(items:List<Channel>):Boolean{
+                  val merged=(decode(sources.getString("manual","").orEmpty())+items.filter{AyazTvIdentity.allowed(it.url)}).distinctBy{AyazTvIdentity.id(it.title) to it.url}
+                  return sources.edit().putString("manual",channelJson(merged)).commit()
+              }
+              fun cached():List<AyazTvEntry> {
+                  val public=decode(sources.getString("public","").orEmpty()).ifEmpty{AyazM3u.parse(legacy.getString("tv","").orEmpty())}
+                  return AyazTvMerge.merge(manual()+public,satellite)
+              }
+              private fun get(url:String):String{
+                  val connection=URL(url).openConnection().apply{connectTimeout=12000;readTimeout=18000;setRequestProperty("User-Agent","AndroLevo-AYAZ/16")}
+                  val result=connection.getInputStream().bufferedReader().use{reader->
+                      val data=StringBuilder();val buf=CharArray(8192)
+                      while(true){val n=reader.read(buf);if(n<0)break;require(data.length+n<=15_000_000);data.append(buf,0,n)}
+                      data.toString()
+                  }
+                  require(connection.url.protocol=="https");return result
+              }
+              fun refresh(force:Boolean,done:(List<AyazTvEntry>,String)->Unit){
+                  Thread{
+                      val requested=System.currentTimeMillis()
+                      val old=sources.getString("public","").orEmpty()
+                      val age=requested-sources.getLong("updated",0)
+                      var message="Önbellekteki yayın adayları"
+                      if(force||old.isBlank()||age !in 0L..(6*60*60*1000L)){
+                          val urls=listOf(
+                              "tr" to "https://iptv-org.github.io/iptv/countries/tr.m3u",
+                              "tur" to "https://iptv-org.github.io/iptv/languages/tur.m3u",
+                              "sat" to "https://iptv-org.github.io/iptv/index.m3u"
+                          )
+                          var count=0;val pool=mutableListOf<Channel>()
+                          for((key,url) in urls){
+                              val fresh=runCatching{
+                                  val parsed=AyazM3u.parse(get(url))
+                                  require(parsed.isNotEmpty())
+                                  if(key=="sat")parsed.filter{AyazTvIdentity.id(it.title) in satellite}else parsed
+                              }
+                              val list=fresh.getOrElse{decode(sources.getString("list_"+key,"").orEmpty())}
+                              if(fresh.isSuccess){count++;sources.edit().putString("list_"+key,channelJson(list)).apply()}
+                              pool.addAll(list)
+                          }
+                          if(pool.isNotEmpty()){
+                              val combined=pool.distinctBy{AyazTvIdentity.id(it.title) to it.url}
+                              sources.edit().putString("public",channelJson(combined)).apply()
+                              if(count==urls.size)sources.edit().putLong("updated",requested).apply()
+                              message="$count/3 kaynak güncellendi; ${combined.size} aday adres"
+                          }else message="Kaynaklar erişilemedi; önceki adaylar korundu"
+                      }
+                      val list=cached()
+                      main.post{done(list,message)}
+                  }.start()
+              }
+              private fun key(u:String)=AyazTvIdentity.digest(u)
+              fun verified(c:Channel,now:Long=System.currentTimeMillis()):Boolean{
+                  val k=key(c.url);val ok=status.getLong("ok:"+k,0);val bad=status.getLong("bad:"+k,0)
+                  return ok>0&&ok>=bad&&now-ok in 0L..(6*60*60*1000L)
+              }
+              fun failedRecently(c:Channel):Boolean{
+                  val k=key(c.url);val bad=status.getLong("bad:"+k,0)
+                  return bad>status.getLong("ok:"+k,0)&&System.currentTimeMillis()-bad in 0L..(30*60*1000L)
+              }
+              fun mark(c:Channel,good:Boolean){
+                  val k=key(c.url);val now=System.currentTimeMillis()
+                  if(good)status.edit().putLong("ok:"+k,now).remove("bad:"+k).apply()
+                  else status.edit().putLong("bad:"+k,now).remove("ok:"+k).apply()
+              }
+              fun best(entry:AyazTvEntry):Channel?{
+                  val verified=entry.sources.firstOrNull{verified(it)}?:return null
+                  return Channel(entry.title,verified.url,verified.group,entry.logo.ifBlank{verified.logo})
+              }
+          }
+          
+          /** One decoder at a time; never opens an audio-only source as a verified TV channel. */
+          class AyazTvScanner(private val context:Context,private val repo:AyazTvRepository){
+              private val main=Handler(Looper.getMainLooper())
+              private var player:ExoPlayer?=null
+              private var texture:SurfaceTexture?=null
+              private var surface:Surface?=null
+              private var stamp=0
+              var running=false;private set
+              private var groups:List<AyazTvEntry> = emptyList()
+              private var index=0;private var candidate=0;private var force=false
+              private var update:(Int,Int)->Unit={_,_->}
+              fun start(entries:List<AyazTvEntry>,force:Boolean=false,onProgress:(Int,Int)->Unit){
+                  stop();groups=entries;index=0;candidate=0;this.force=force;update=onProgress;running=true;update(0,groups.size);main.post{advance()}
+              }
+              fun stop(){running=false;stamp++;main.removeCallbacksAndMessages(null);release()}
+              private fun release(){
+                  player?.let{runCatching{it.clearVideoSurface()};runCatching{it.release()}};player=null
+                  surface?.release();surface=null;texture?.release();texture=null
+              }
+              private fun nextGroup(){index++;candidate=0;update(index,groups.size);main.post{advance()}}
+              private fun advance(){
+                  if(!running)return
+                  if(index>=groups.size){running=false;update(groups.size,groups.size);return}
+                  val group=groups[index]
+                  if(candidate==0&&!force&&repo.best(group)!=null){nextGroup();return}
+                  if(candidate>=group.sources.size){nextGroup();return}
+                  val c=group.sources[candidate++]
+                  if(!force&&repo.failedRecently(c)){main.post{advance()};return}
+                  val token=++stamp
+                  fun finish(ok:Boolean){
+                      main.post{
+                          if(!running||stamp!=token)return@post
+                          stamp++;main.removeCallbacksAndMessages(null);release();repo.mark(c,ok)
+                          if(ok)nextGroup()else main.post{advance()}
+                      }
+                  }
+                  try{
+                      val t=SurfaceTexture(false);t.setDefaultBufferSize(640,360);texture=t
+                      val sf=Surface(t);surface=sf
+                      val e=ExoPlayer.Builder(context).build();player=e
+                      e.volume=0f;e.setVideoSurface(sf)
+                      e.addListener(object:Player.Listener{
+                          override fun onRenderedFirstFrame(){finish(true)}
+                          override fun onPlayerError(error:PlaybackException){finish(false)}
+                          override fun onPlaybackStateChanged(state:Int){if(state==Player.STATE_ENDED)finish(false)}
+                      })
+                      main.postDelayed({finish(false)},12000L)
+                      e.setMediaItem(MediaItem.fromUri(c.url));e.prepare();e.playWhenReady=true
+                  }catch(_:Exception){finish(false)}
+              }
+          }
+          ''')
+          put('app/src/main/java/com/androleve/auto/M3uParser.kt',r'''package com.androleve.auto
+          data class Channel(val title:String,val url:String,val group:String="Diğer",val logo:String="")
+          object M3uParser {
+            fun parse(text:String):List<Channel> {
+              var title=""; var group="Diğer"; var logo=""
+              return text.lineSequence().map { it.trim() }.mapNotNull { line ->
+                when { line.startsWith("#EXTINF") -> { title=line.substringAfterLast(','); logo=line.substringAfter("tvg-logo=", "").substringAfter('"', "").substringBefore('"'); group=line.substringAfter("group-title=", "").substringAfter('"', "").substringBefore('"').ifBlank{"Diğer"}; null }
+                line.startsWith("https://") || line.startsWith("http://") -> Channel(title.ifBlank { line },line,group,logo).also { title="";group="Diğer";logo="" }
+                else -> null }
+              }.toList()
+            }
+          }''')
+          put('app/src/main/java/com/androleve/auto/MainActivity.kt',r'''package com.androleve.auto
+          import android.app.*
+          import android.os.*
+          import android.content.*
+          import android.net.Uri
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.widget.*
+          import android.view.*
+          import android.speech.RecognizerIntent
+          import android.location.LocationManager
+          class MainActivity:Activity(){
+            private val prefs by lazy { getSharedPreferences("cockpit",0) }
+            private val gold get() = prefs.getInt("accent",0xffffbf55.toInt())
+            private val handler=Handler(Looper.getMainLooper())
+            private fun open(url:String){ try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) } catch(e:Exception){ toast("Uygulama bulunamadı") } }
+            private fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
+            private fun web(url:String)=showWeb(url)
+            private fun video(url:String)=showPlayer(listOf(url),0)
+            private fun ask(title:String,initial:String="",done:(String)->Unit){ val e=EditText(this); e.setText(initial); AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("Tamam"){_,_->done(e.text.toString())}.setNegativeButton("İptal",null).show() }
+            private fun nav(key:String){ val address=prefs.getString(key,"").orEmpty(); if(address.isBlank()) ask(key){prefs.edit().putString(key,it).apply(); nav(key)} else open("geo:0,0?q="+Uri.encode(address)) }
+            private fun search(s:String)=open("geo:0,0?q="+Uri.encode(s))
+            private fun voice(){try{startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR"),12)}catch(e:Exception){toast("Ses tanıma kullanılamıyor")}}
+            private fun park(){ if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION),9);return}; val lm=getSystemService(LocationManager::class.java); val loc=lm.getProviders(true).mapNotNull{runCatching{lm.getLastKnownLocation(it)}.getOrNull()}.maxByOrNull{it.time}; if(loc==null){toast("Konum bulunamadı");return}; prefs.edit().putString("park","${loc.latitude},${loc.longitude}").putLong("parkTime",System.currentTimeMillis()).apply();toast("Son bilinen konum kaydedildi") }
+            private fun parking(){AlertDialog.Builder(this).setTitle("Arabam nerede?").setItems(arrayOf("Park konumunu kaydet","Kayıtlı konumu aç")){_,i->if(i==0)park() else {val p=prefs.getString("park",null);if(p==null)toast("Kayıt yok") else open("geo:$p?q=$p")}}.show()}
+            private fun passengerDisplay(){
+              val dm=getSystemService(android.hardware.display.DisplayManager::class.java)
+              val displays=dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+              val choices=arrayOf("Bu yolcu cihazında tam ekran","Android ekran aktarım ayarları")+displays.map{"Bağımsız ekran: "+it.name}.toTypedArray()
+              AlertDialog.Builder(this).setTitle("Yolcu ekranı - sürücünün görüş alanı dışında").setItems(choices){_,i->
+                when(i){0->{window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);toast("Yolcu cihazı hazır; TV veya video seçin")};1->{runCatching{startActivity(Intent(android.provider.Settings.ACTION_CAST_SETTINGS))}.onFailure{toast("Ekran aktarımı desteklenmiyor")}};else->{val d=displays[i-2];runCatching{val opts=ActivityOptions.makeBasic().setLaunchDisplayId(d.displayId);startActivity(Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK),opts.toBundle())}.onFailure{toast("Bu ekran uygulama başlatmayı desteklemiyor")}}}
+              }.show()
+            }
+            private fun radio(){showCatalog(true)}
+            private fun tv(){showUnified(false)}
+            private fun local(){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("audio/*","video/*")).addCategory(Intent.CATEGORY_OPENABLE),11)}
+            override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);if(handleAyazResult(r,c,d))return;if(c!=RESULT_OK)return;if(r==14){val q=d?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull();if(!q.isNullOrBlank())browser?.loadUrl("https://m.youtube.com/results?search_query="+Uri.encode(q));return};if(r==11)d?.data?.let{video(it.toString())};if(r==12){val s=d?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.lowercase(java.util.Locale("tr" )).orEmpty();when{ "youtube" in s->web("https://www.youtube.com");"radyo" in s->radio();"eve" in s->nav("Ev");"yakıt" in s->search("akaryakıt");"kaydet" in s->park();else->toast("Komut tanınmadı")}}}
+            private fun settings(){val names=arrayOf("Black Gold","Midnight Blue","Emerald","Carbon Red","Titanium","Violet",if(alwaysNav)"Gezinme: otomatik gizle" else "Gezinme: sürekli görünür");val tones=intArrayOf(0xffffbf55.toInt(),0xff65baff.toInt(),0xff55d6a0.toInt(),0xffff6464.toInt(),0xffd5dce5.toInt(),0xffb69aff.toInt());AlertDialog.Builder(this).setTitle("Kokpit teması").setItems(names){_,i->if(i<tones.size){prefs.edit().putInt("accent",tones[i]).apply();recreate()}else{prefs.edit().putBoolean("ayaz_navigation_always",!alwaysNav).apply();toast("Gezinme tercihi kaydedildi")}}.setNegativeButton("Kapat",null).show()}
+            private fun animateTap(v:View,action:()->Unit){if(!android.animation.ValueAnimator.areAnimatorsEnabled()){action();return};v.animate().scaleX(.96f).scaleY(.96f).setDuration(90).withEndAction{v.animate().scaleX(1f).scaleY(1f).setDuration(130).start();action()}.start()}
+            override fun startActivity(intent:Intent?){super.startActivity(intent);if(android.os.Build.VERSION.SDK_INT<26 || android.animation.ValueAnimator.areAnimatorsEnabled())overridePendingTransition(android.R.anim.fade_in,android.R.anim.fade_out)}
+            private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+            private fun bg(a:Int,b:Int,r:Int=16,stroke:Int=0xff383b40.toInt())=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(a,b)).apply{cornerRadius=dp(r).toFloat();setStroke(dp(1),stroke)}
+            private fun label(s:String,size:Float,color:Int=Color.WHITE,bold:Boolean=false)=TextView(this).apply{text=s;textSize=size;setTextColor(color);if(bold)setTypeface(null,android.graphics.Typeface.BOLD);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END}
+            private fun symbol(id:Int,tint:Int)=object:View(this){
+              val p=android.graphics.Paint(3).apply{color=tint;strokeWidth=2.1f;strokeCap=android.graphics.Paint.Cap.ROUND;strokeJoin=android.graphics.Paint.Join.ROUND}
+              override fun onDraw(c:android.graphics.Canvas){super.onDraw(c);val scale=minOf(width,height)/32f;c.save();c.translate((width-32*scale)/2,(height-32*scale)/2);c.scale(scale,scale);p.style=android.graphics.Paint.Style.STROKE
+                fun line(x:Float,y:Float,u:Float,v:Float)=c.drawLine(x,y,u,v,p)
+                fun rect(x:Float,y:Float,u:Float,v:Float)=c.drawRoundRect(x,y,u,v,2f,2f,p)
+                fun path(vararg xy:Float){val q=android.graphics.Path();q.moveTo(xy[0],xy[1]);for(i in 2 until xy.size step 2)q.lineTo(xy[i],xy[i+1]);c.drawPath(q,p)}
+                when(id){
+                  0->{rect(4f,6f,28f,23f);line(16f,23f,16f,27f);line(10f,27f,22f,27f)}
+                  1->{rect(3f,7f,29f,25f);p.style=android.graphics.Paint.Style.FILL;path(13f,11f,23f,16f,13f,21f,13f,11f)}
+                  2->{line(18f,5f,18f,23f);line(18f,5f,26f,8f);p.style=android.graphics.Paint.Style.FILL;c.drawOval(8f,19f,19f,28f,p)}
+                  3->{rect(9f,3f,23f,29f);line(12f,9f,20f,9f);line(12f,14f,20f,14f);line(14f,25f,18f,25f)}
+                  4->{rect(5f,5f,28f,23f);c.drawArc(-7f,16f,15f,38f,270f,90f,false,p);c.drawArc(-3f,21f,8f,32f,270f,90f,false,p)}
+                  5->{rect(4f,11f,28f,26f);line(6f,11f,24f,4f);c.drawCircle(11f,18f,4f,p);line(19f,16f,25f,16f);line(19f,21f,25f,21f)}
+                  6->{rect(8f,4f,28f,24f);path(4f,10f,4f,28f,22f,28f);path(15f,9f,23f,14f,15f,19f,15f,9f)}
+                  7->{c.drawCircle(16f,16f,12f,p);c.drawOval(10f,4f,22f,28f,p);line(4f,16f,28f,16f);line(7f,10f,25f,10f);line(7f,22f,25f,22f)}
+                  8->{path(16f,3f,29f,16f,16f,29f,3f,16f,16f,3f);path(11f,21f,11f,13f,22f,13f,18f,9f);line(22f,13f,18f,17f)}
+                  9->{path(5f,15f,8f,7f,24f,7f,27f,15f);rect(4f,15f,28f,25f);line(7f,25f,7f,28f);line(25f,25f,25f,28f);line(8f,19f,12f,19f);line(20f,19f,24f,19f)}
+                  10->{path(3f,15f,16f,4f,29f,15f);path(7f,13f,7f,28f,13f,28f,13f,19f,19f,19f,19f,28f,25f,28f,25f,13f)}
+                  11->{rect(12f,3f,20f,19f);c.drawArc(8f,9f,24f,24f,0f,180f,false,p);line(16f,24f,16f,29f);line(11f,29f,21f,29f)}
+                  12->{rect(5f,4f,19f,28f);rect(8f,7f,16f,14f);path(19f,17f,23f,17f,23f,25f,28f,25f,28f,11f,24f,7f)}
+                  13->{path(10f,28f,10f,4f,21f,4f,25f,8f,25f,15f,21f,19f,10f,19f)}
+                  14->{path(18f,3f,7f,18f,15f,18f,13f,29f,26f,12f,18f,12f,18f,3f)}
+                  15->{rect(5f,8f,23f,23f);c.drawArc(19f,9f,30f,20f,-90f,180f,false,p);line(3f,27f,27f,27f)}
+                  else->{line(5f,8f,27f,8f);line(5f,16f,27f,16f);line(5f,24f,27f,24f)}
+                };c.restore()
+              }
+            }
+            private fun visual(id:Int,tint:Int):View {
+              val pkg=when(id){1->"com.google.android.youtube";2->"com.google.android.apps.youtube.music";8->"com.google.android.apps.maps";else->null}
+              val drawable=pkg?.let{runCatching{packageManager.getApplicationIcon(it)}.getOrNull()}
+              if(drawable!=null)return ImageView(this).apply{setImageDrawable(drawable);scaleType=ImageView.ScaleType.FIT_CENTER}
+              return TextView(this).apply{text=listOf("📺","▶️","🎵","📱","🖥️","📻","🎬","🌐","🗺️","🚘","🏠","🎙️","⛽","🅿️","🔋","☕","⚙️","☰").getOrElse(id){"•"};textSize=26f;gravity=Gravity.CENTER;setTextColor(tint)}
+            }
+            override fun onCreate(b:Bundle?){super.onCreate(b);lineup=lineupStore.load();window.statusBarColor=0xff101114.toInt();window.navigationBarColor=0xff101114.toInt()
+              val items=listOf<Pair<String,()->Unit>>("TV / IPTV" to {tv()},"YouTube" to {web("https://www.youtube.com")},"YT Müzik" to {web("https://music.youtube.com")},"Telefonu Kullan" to {window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);toast("Ekran açık tutuluyor")},"Ekran Yansıtma" to {passengerDisplay()},"Radyo" to {radio()},"Medya" to {local()},"Web" to {ask("HTTPS adresi","https://www.google.com"){web(it)}},"Yol Tarifi" to {AlertDialog.Builder(this).setItems(arrayOf("Ev","İş","Ev düzenle","İş düzenle")){_,i->val key=if(i%2==0)"Ev" else "İş";if(i<2)nav(key)else ask(key,prefs.getString(key,"").orEmpty()){prefs.edit().putString(key,it).apply()}}.show()},"Arabam nerede?" to {parking()},"TÜRKSAT" to {showUnified(true)})
+              val colors=intArrayOf(0xffe7b65e.toInt(),0xffef8490.toInt(),0xffc0c8d2.toInt(),0xff70d4e8.toInt(),0xff80b9f0.toInt(),0xff64d8b7.toInt(),0xffb9a0ed.toInt(),0xff77cfe1.toInt(),0xff94d9a0.toInt(),0xff94d9a0.toInt(),0xff70d4e8.toInt())
+              val subs=listOf("Canlı TV ve IPTV","Video izle","YouTube Müzik","Ekranı açık tut","Bağımsız yolcu ekranı","İnternet Radyoları","Video ve müzikler","Tarayıcı ve Medya","Ev, iş ve kayıtlı yerler","Park konumu","Ortak izlenebilir TV listesi")
+              val root=LinearLayout(this).apply{orientation=0;setBackgroundColor(0xff121417.toInt())};val rail=LinearLayout(this).apply{orientation=1;gravity=Gravity.CENTER_HORIZONTAL;background=bg(0xff41474a.toInt(),0xff25292c.toInt(),0)};root.addView(rail,LinearLayout.LayoutParams(dp(64),-1));val body=LinearLayout(this).apply{orientation=1;setPadding(dp(10),dp(8),dp(8),dp(6))};root.addView(body,LinearLayout.LayoutParams(0,-1,1f))
+              fun iconButton(id:Int,tint:Int,desc:String,action:()->Unit):View{
+                val icon=when(id){0->"tv";1->"video";2->"music";3->"phone";4->"cast";5->"radio";6->"media";7->"web";8->"map";9->"car";10->"home";11->"mic";12->"fuel";13->"parking";14->"charge";15->"coffee";16->"settings";17->"menu";else->"list"}
+                return ayazButton(AyazAction(icon,desc,action),tint)
+              }
+              val scroll=ScrollView(this).apply{isFillViewport=false};val cards=LinearLayout(this).apply{orientation=1};scroll.addView(cards)
+              val railScroll=ScrollView(this);val railItems=LinearLayout(this).apply{orientation=1;gravity=Gravity.CENTER_HORIZONTAL};railScroll.addView(railItems);rail.addView(railScroll,LinearLayout.LayoutParams(-1,-1));val logo=ImageView(this).apply{setImageResource(R.drawable.ic_ayaz);scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="ANDRO LEVO AYAZ"};railItems.addView(logo,LinearLayout.LayoutParams(dp(52),dp(52)).apply{topMargin=dp(5)});val ids=listOf(10,11,0,1,2,3,4,5,6,7,17);ids.forEach{id->val action:()->Unit=when(id){10->{ {home()} };11->{ {voice()} };17->{ {AlertDialog.Builder(this).setItems(items.map{it.first}.toTypedArray()){_,i->items[i].second()}.show()} };else->items[id].second};railItems.addView(iconButton(id,if(id==1)colors[1] else gold,if(id in 0..9)items[id].first else if(id==10)"Ana ekran" else if(id==11)"Sesli komut" else "Menü",action),LinearLayout.LayoutParams(dp(52),dp(52)).apply{topMargin=dp(7)})}
+              val header=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};val info=LinearLayout(this).apply{orientation=1};val clock=label("",17f,Color.WHITE,true);val date=label("",11f,0xffaeb1b6.toInt());info.addView(clock);info.addView(date);header.addView(info,LinearLayout.LayoutParams(0,-2,1f));header.addView(iconButton(3,Color.WHITE,"Ekran açık tut"){window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)},LinearLayout.LayoutParams(dp(52),dp(52)));header.addView(iconButton(16,Color.WHITE,"Ayarlar"){settings()},LinearLayout.LayoutParams(dp(52),dp(52)));header.addView(iconButton(11,gold,"Sesli komut"){voice()},LinearLayout.LayoutParams(dp(52),dp(52)));body.addView(header,LinearLayout.LayoutParams(-1,dp(64)))
+              val tick=object:Runnable{override fun run(){val h=java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);clock.text=(when(h){in 6..11->"Günaydın";in 12..17->"İyi günler";in 18..22->"İyi akşamlar";else->"İyi geceler"})+"  "+java.text.SimpleDateFormat("HH:mm",java.util.Locale("tr")).format(java.util.Date());date.text=java.text.SimpleDateFormat("d MMMM EEEE",java.util.Locale("tr")).format(java.util.Date());handler.postDelayed(this,1000)}};handler.post(tick)
+              val columns=if(resources.configuration.screenWidthDp>=900)4 else if(resources.configuration.screenWidthDp>=600)3 else 2;for(i in items.indices step columns){val row=LinearLayout(this);for(j in i until minOf(i+columns,items.size)){val tint=colors[j];val card=LinearLayout(this).apply{orientation=1;setPadding(dp(10),dp(10),dp(10),dp(9));background=bg((tint and 0x00ffffff) or 0x33000000,0xff141619.toInt());setOnClickListener{animateTap(it,items[j].second)};contentDescription=items[j].first};val top=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};val sym=(if(j==10)turksatLogo()else visual(j,tint)).apply{background=bg((tint and 0x00ffffff) or 0x44000000,0xff303438.toInt(),10,tint)};top.addView(sym,LinearLayout.LayoutParams(dp(56),dp(56)));top.addView(View(this),LinearLayout.LayoutParams(0,1,1f));top.addView(AyazIcon(this,"forward",tint),LinearLayout.LayoutParams(dp(52),dp(52)));card.addView(top);card.addView(View(this),LinearLayout.LayoutParams(1,0,1f));card.addView(label(items[j].first.substringBefore(" /"),15f,Color.WHITE,true));card.addView(label(subs[j],11f,0xffb9bcc1.toInt()));row.addView(card,LinearLayout.LayoutParams(0,dp(132),1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})};cards.addView(row)}
+              homeView=scroll;host=FrameLayout(this);host.addView(scroll);body.addView(host,LinearLayout.LayoutParams(-1,0,1f));railView=rail;headerView=header;val bar=LinearLayout(this).apply{orientation=1};val quick=listOf<Pair<String,()->Unit>>("Ev" to {nav("Ev")},"Yakıt" to {search("akaryakıt")},"Park" to {search("otopark")},"Şarj" to {search("şarj istasyonu")},"Mola" to {search("kafe")});val quickCols=AyazNavSpec.columns((resources.configuration.screenWidthDp-82).coerceAtLeast(58),quick.size);quick.withIndex().toList().chunked(quickCols).forEach{chunk->val row=LinearLayout(this).apply{gravity=Gravity.CENTER};chunk.forEach{(i,q)->row.addView(iconButton(listOf(10,12,13,14,15)[i],gold,q.first,q.second),LinearLayout.LayoutParams(dp(52),dp(52)).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})};bar.addView(row,LinearLayout.LayoutParams(-1,-2))};bottomView=bar;body.addView(bar);body.addView(label("Ana ekran",19f,Color.WHITE,true).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(14),0,0,0);background=bg(0xff292c30.toInt(),0xff15171a.toInt(),22)},LinearLayout.LayoutParams(-1,dp(40)));setContentView(root);footerView=body.getChildAt(body.childCount-1);ayazNav=AyazNavigation(this,host){alwaysNav};host.addOnLayoutChangeListener{_,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom->if(right-left!=oldRight-oldLeft&&panel!=null)ayazNav.reflow()}
+              if(intent.action=="android.media.action.MEDIA_PLAY_FROM_SEARCH") radio()
+            }
+            private lateinit var host:FrameLayout
+            private lateinit var homeView:View
+            private lateinit var railView:View
+            private lateinit var headerView:View
+            private lateinit var bottomView:View
+            private lateinit var footerView:View
+            private var panel:LinearLayout?=null
+            private var browser:android.webkit.WebView?=null
+            private var engine:androidx.media3.exoplayer.ExoPlayer?=null
+            private var full=false
+            private var customVideo:View?=null
+            private var customCallback:android.webkit.WebChromeClient.CustomViewCallback?=null
+            private var videoOverlay:FrameLayout?=null
+            private var webTools:View?=null
+            private var sectionBar:View?=null
+            private var playerBar:View?=null
+            private fun landscape()=resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            private fun closeVideo(){val cb=customCallback;customCallback=null;videoOverlay?.let{it.removeAllViews();host.removeView(it)};videoOverlay=null;customVideo=null;panel?.visibility=View.VISIBLE;cb?.onCustomViewHidden();fullscreen(panel!=null&&landscape())}
+            private var pendingChannelClick:Runnable?=null
+            private var generation=0
+            private val usage by lazy {getSharedPreferences("channel_usage",0)}
+            private lateinit var ayazNav:AyazNavigation
+            private val repository by lazy {AyazTvRepository(applicationContext)}
+            private val scanner by lazy {AyazTvScanner(this,repository)}
+            private val lineupStore by lazy {AyazLineupStore16(this)}
+            private var lineup=AyazLineup16()
+            private var tvGroups:List<AyazTvEntry> = emptyList()
+            private var resumeScan:(()->Unit)?=null
+            private var foreground=true
+            private val alwaysNav get()=prefs.getBoolean("ayaz_navigation_always",false)
+            private val backupPrefs by lazy{getSharedPreferences("ayaz_v16_backup",0)}
+            private val backupExecutor=java.util.concurrent.Executors.newSingleThreadExecutor()
+          
+            private fun baseActions()=listOf(
+              AyazAction("home","Ana ekran"){home()},
+              AyazAction("back","Geri"){onBackPressed()},
+              AyazAction(if(full)"restore" else "full","Tam ekran / normal ekran"){fullscreen(!full)}
+            )
+            private fun installActions(items:List<AyazAction> = baseActions()){ayazNav.install(items)}
+            private fun fullscreen(value:Boolean){
+              full=value
+              val isHome=panel==null
+              listOf(railView,headerView,bottomView,footerView).forEach{it.visibility=if(isHome)View.VISIBLE else View.GONE}
+              sectionBar?.visibility=if(value||engine!=null||customVideo!=null)View.GONE else View.VISIBLE
+              webTools?.visibility=if(value)View.GONE else View.VISIBLE
+              window.decorView.systemUiVisibility=if(value)5894 else 0
+              if(::ayazNav.isInitialized){ayazNav.reflow();ayazNav.bringToFront()}
+            }
+            private fun clearPanel(){
+              // Stop source validation before starting actual playback; do not compete for decoders.
+              pendingChannelClick?.let{handler.removeCallbacks(it)};pendingChannelClick=null
+              resumeScan=null;scanner.stop()
+              if(::ayazNav.isInitialized)ayazNav.clear()
+              if(customVideo!=null)closeVideo()
+              webTools=null;sectionBar=null;playerBar=null;generation++
+              engine?.release();engine=null
+              browser?.let{(it.parent as? ViewGroup)?.removeView(it);it.destroy()};browser=null
+              panel?.let{host.removeView(it)};panel=null
+            }
+            private fun home(){clearPanel();fullscreen(false);homeView.visibility=View.VISIBLE}
+            private fun control(t:String,action:()->Unit):View{
+              val icon=when(t){"⌂"->"home";"⛶"->"full";"‹ Önceki"->"previous";"Sonraki ›"->"next";"Liste"->"list";"Kategori"->"filter";"A-Z / Popüler"->"sort";"Ara"->"search";"↻"->"refresh";"+"->"plus";"‹"->"back";"🎙"->"mic";"VLC"->"vlc";else->null}
+              return if(icon!=null)ayazButton(AyazAction(icon,t,action)) else Button(this).apply{text=t;setTextColor(gold);isAllCaps=false;isSingleLine=true;setOnClickListener{action()}}
+            }
+            private fun section(t:String):LinearLayout{
+              clearPanel();homeView.visibility=View.GONE
+              val p=LinearLayout(this).apply{orientation=1;setBackgroundColor(0xff121417.toInt())}
+              panel=p;host.addView(p,FrameLayout.LayoutParams(-1,-1))
+              val title=label(t,18f,Color.WHITE,true).apply{setPadding(dp(12),dp(9),dp(12),dp(9))}
+              p.addView(title,LinearLayout.LayoutParams(-1,-2));sectionBar=title
+              fullscreen(landscape());installActions()
+              if(android.animation.ValueAnimator.areAnimatorsEnabled()){p.alpha=0f;p.animate().alpha(1f).setDuration(180).start()}
+              return p
+            }
+            private fun turksatLogo()=ImageView(this).apply{
+              scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Türksat";setPadding(dp(3),dp(3),dp(3),dp(3))
+              com.bumptech.glide.Glide.with(this@MainActivity).load("https://www.turksat.com.tr/static/docs/turksat_logotip_cmyk-01.png").placeholder(R.drawable.ic_satellite).error(R.drawable.ic_satellite).fitCenter().into(this)
+            }
+            override fun dispatchTouchEvent(ev:MotionEvent):Boolean{
+              if(panel!=null&&::ayazNav.isInitialized&&ayazNav.observe(ev)){
+                  pendingChannelClick?.let{handler.removeCallbacks(it)};pendingChannelClick=null
+                  val cancel=MotionEvent.obtain(ev);cancel.action=MotionEvent.ACTION_CANCEL
+                  super.dispatchTouchEvent(cancel);cancel.recycle();return true
+              }
+              return super.dispatchTouchEvent(ev)
+            }
+            private fun showWeb(url:String){
+              if(!url.startsWith("https://")){toast("HTTPS adresi gerekli");return}
+              val youtube=android.net.Uri.parse(url).host in listOf("www.youtube.com","m.youtube.com","youtube.com")
+              val p=section(if(youtube)"YouTube" else "Web / Medya")
+              val w=android.webkit.WebView(this);browser=w
+              w.settings.javaScriptEnabled=true;w.settings.domStorageEnabled=true;w.settings.allowFileAccess=false;w.settings.allowContentAccess=false;w.settings.mixedContentMode=android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+              w.webViewClient=object:android.webkit.WebViewClient(){override fun shouldOverrideUrlLoading(v:android.webkit.WebView,r:android.webkit.WebResourceRequest)=r.url.scheme!="https"}
+              w.webChromeClient=object:android.webkit.WebChromeClient(){
+                override fun onShowCustomView(v:View,cb:CustomViewCallback){if(customVideo!=null){cb.onCustomViewHidden();return};customVideo=v;customCallback=cb;val overlay=FrameLayout(this@MainActivity).apply{setBackgroundColor(Color.BLACK)};videoOverlay=overlay;panel?.visibility=View.GONE;host.addView(overlay,FrameLayout.LayoutParams(-1,-1));overlay.addView(v,FrameLayout.LayoutParams(-1,-1));fullscreen(true);ayazNav.bringToFront()}
+                override fun onHideCustomView(){if(customVideo!=null)closeVideo()}
+              }
+              if(youtube){
+                val tools=LinearLayout(this).apply{orientation=1};webTools=tools
+                val searchBar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};val query=EditText(this).apply{hint="Ne izlemek istersin?";setSingleLine(true);imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH;textSize=15f}
+                fun find(q:String){if(q.isNotBlank()){w.loadUrl("https://m.youtube.com/results?search_query="+Uri.encode(q));(getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(query.windowToken,0);query.clearFocus()}}
+                searchBar.addView(control("‹"){if(w.canGoBack())w.goBack()else home()});searchBar.addView(query,LinearLayout.LayoutParams(0,-2,1f));searchBar.addView(control("Ara"){find(query.text.toString())});query.setOnEditorActionListener{_,_,_->find(query.text.toString());true};searchBar.addView(control("🎙"){try{startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"tr-TR"),14)}catch(e:Exception){toast("Ses tanıma kullanılamıyor")}});tools.addView(searchBar)
+                val tabs=HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false};val strip=LinearLayout(this);listOf("Önerilenler","Senin için","Müzik","Abonelikler","Haber","Spor").forEach{t->strip.addView(control(t){when(t){"Önerilenler","Senin için"->w.loadUrl("https://m.youtube.com/");"Abonelikler"->w.loadUrl("https://m.youtube.com/feed/subscriptions");else->find(t)}})};tabs.addView(strip);tools.addView(tabs);p.addView(tools);tools.visibility=if(full)View.GONE else View.VISIBLE
+              }
+              installActions(listOf(AyazAction("home","Ana ekran"){home()},AyazAction("back","Geri"){if(customVideo!=null)closeVideo()else if(w.canGoBack())w.goBack()else home()},AyazAction("forward","İleri"){if(w.canGoForward())w.goForward()},AyazAction("refresh","Yenile"){w.reload()},AyazAction("full","Tam ekran / normal ekran"){if(customVideo!=null)closeVideo()else fullscreen(!full)}))
+              p.addView(w,LinearLayout.LayoutParams(-1,0,1f));w.loadUrl(if(youtube&&url=="https://www.youtube.com")"https://m.youtube.com/" else url)
+            }
+            private fun showPlayer(urls:List<String>,index:Int,radioMode:Boolean=false,tvChannels:List<Channel> = emptyList()){
+              if(urls.isEmpty())return
+              val live=tvChannels.isNotEmpty()&&!radioMode
+              val p=section(if(radioMode)"Radyo" else if(live)"TV / TÜRKSAT" else "Medya")
+              val view=androidx.media3.ui.PlayerView(this);view.useController=false
+              val surface=FrameLayout(this);surface.addView(view,FrameLayout.LayoutParams(-1,-1));p.addView(surface,LinearLayout.LayoutParams(-1,0,1f))
+              val e=androidx.media3.exoplayer.ExoPlayer.Builder(this).build();engine=e;view.player=e;view.keepScreenOn=true
+              e.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT,true);e.setHandleAudioBecomingNoisy(true)
+              fullscreen(landscape()||live)
+              val message=TextView(this).apply{gravity=Gravity.CENTER;textSize=16f;setTextColor(Color.WHITE);setPadding(dp(12),dp(8),dp(12),dp(8));setBackgroundColor(0xb8101114.toInt());visibility=View.GONE}
+              surface.addView(message,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
+              var messageId=0
+              fun notice(s:String,sticky:Boolean=false){val token=++messageId;message.text=s;message.visibility=View.VISIBLE;if(!sticky)handler.postDelayed({if(engine===e&&token==messageId)message.visibility=View.GONE},1400)}
+              var current=index.coerceIn(urls.indices)
+              var updateMenu:()->Unit={}
+              var serial=0;var attempts=0;var counted=-1;var sourceIndex=0;var waitingFrame=false;var currentUrl=urls[current]
+              var sources:List<Channel> = emptyList()
+              val failed=mutableSetOf<String>()
+              fun channel()=tvChannels.getOrNull(current)
+              fun id()=channel()?.let{AyazTvIdentity.id(it.title)}
+              fun sourceChannel()=sources.getOrNull(sourceIndex)?:channel()?.copy(url=currentUrl)
+              fun beginSource(){
+                val token=++serial
+                currentUrl=if(live)sources.getOrNull(sourceIndex)?.url?:urls[current] else urls[current]
+                waitingFrame=live
+                notice((channel()?.title?:if(radioMode)"Radyo" else "Medya")+"\nYayın bağlanıyor…",true)
+                e.setMediaItem(androidx.media3.common.MediaItem.fromUri(currentUrl));e.prepare();e.play()
+                if(live)handler.postDelayed({
+                  if(engine===e&&serial==token&&waitingFrame){
+                    waitingFrame=false
+                    sourceChannel()?.let{repository.mark(it,false)}
+                    if(sourceIndex+1<sources.size){sourceIndex++;beginSource()}else{ id()?.let{failed.add(it)};e.pause();notice("Bu kanal şu anda görüntü vermiyor. Alternatifler tükendi.",true) }
+                  }
+                },16000)
+              }
+              fun switchTo(i:Int){
+                current=((i%urls.size)+urls.size)%urls.size;attempts=0;sourceIndex=0
+                val c=channel()
+                sources=if(live&&c!=null){
+                  val primary=tvGroups.firstOrNull{it.id==AyazTvIdentity.id(c.title)}?.sources.orEmpty()
+                  (listOf(c)+primary).distinctBy{it.url}
+                }else emptyList()
+                id()?.let{failed.remove(it)}
+                prefs.edit().putString("ayaz_last_channel",id().orEmpty()).apply()
+                beginSource();updateMenu()
+              }
+              fun step(direction:Int){
+                for(offset in 1..urls.size){
+                  val next=((current+direction*offset)%urls.size+urls.size)%urls.size
+                  val nextId=tvChannels.getOrNull(next)?.let{AyazTvIdentity.id(it.title)}
+                  if(nextId==null||nextId !in failed){switchTo(next);return}
+                }
+                notice("Şu anda oynatılabilen başka kanal yok.",true)
+              }
+              fun showList(){
+                if(!live){if(radioMode)showCatalog(true)else home();return}
+                val choices=tvChannels.indices.filter{i->AyazTvIdentity.id(tvChannels[i].title) !in failed}
+                if(choices.isEmpty()){showUnified(false);return}
+                val names=choices.map{i->"${i+1}. "+tvChannels[i].title}.toTypedArray()
+                AlertDialog.Builder(this).setTitle("Onaylı TV / Türksat listesi").setItems(names){_,i->switchTo(choices[i])}
+                  .setNeutralButton("Tüm liste"){_,_->showUnified(false)}.setNegativeButton("Kapat",null).show()
+              }
+              fun editPlayingList(){
+                openLineupEditor(id()){
+                  val q=approvedChannels()
+                  if(q.isEmpty())showUnified(false)
+                  else{val preferred=id();val at=q.indexOfFirst{AyazTvIdentity.id(it.title)==preferred}.coerceAtLeast(0);showPlayer(q.map{it.url},at,false,q)}
+                }
+              }
+              fun installPlayerMenu(){
+                val a=mutableListOf(AyazAction("home","Ana ekran"){home()},AyazAction("back","Geri"){if(live)showUnified(false)else home()})
+                if(urls.size>1||live){a.add(AyazAction("previous","Önceki kanal"){step(-1)});a.add(AyazAction("list","Kanal listesi"){showList()});a.add(AyazAction("next","Sonraki kanal"){step(1)})}
+                if(live){a.add(AyazAction("sort","Kanal düzenle ve onayla"){editPlayingList()});a.add(AyazAction(if(id()?.let{it in lineup.favorites}==true)"star_on" else "star","Favorileri düzenle"){editPlayingList()})}
+                if(!live&&!radioMode){a.add(AyazAction("seekback","10 saniye geri"){if(e.isCurrentMediaItemSeekable)e.seekTo((e.currentPosition-10000L).coerceAtLeast(0))});a.add(AyazAction("seekforward","10 saniye ileri"){if(e.isCurrentMediaItemSeekable)e.seekTo((e.currentPosition+10000L).coerceAtMost(e.duration.coerceAtLeast(0)))})}
+                a.add(AyazAction(if(e.playWhenReady)"pause" else "play","Oynat / duraklat"){if(e.playWhenReady)e.pause()else e.play();installPlayerMenu()})
+                a.add(AyazAction(if(e.volume==0f)"mute" else "volume","Sesi aç / kapat"){e.volume=if(e.volume==0f)1f else 0f;installPlayerMenu()})
+                if(!radioMode)a.add(AyazAction("vlc","VLC motoruyla aç"){e.pause();startActivity(Intent(this,VlcActivity::class.java).putExtra("url",currentUrl).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))})
+                a.add(AyazAction("refresh","Yayını yeniden dene"){switchTo(current)})
+                a.add(AyazAction(if(full)"restore" else "full","Tam ekran / normal ekran"){fullscreen(!full);installPlayerMenu()})
+                installActions(a)
+              }
+              e.addListener(object:androidx.media3.common.Player.Listener{
+                override fun onRenderedFirstFrame(){
+                  if(live&&!waitingFrame)return
+                  waitingFrame=false;attempts=0
+                  if(live){sourceChannel()?.let{repository.mark(it,true)};id()?.let{failed.remove(it)}}
+                  notice(channel()?.title?:"Medya")
+                }
+                override fun onIsPlayingChanged(playing:Boolean){if(playing){
+                  attempts=0
+                  if(!live)notice(if(radioMode)"Radyo" else "Medya")
+                  if(counted!=current){
+                    counted=current
+                    val key=channel()?.let{AyazTvIdentity.id(it.title)}?:currentUrl
+                    usage.edit().putLong(key,usage.getLong(key,0)+1).apply()
+                  }
+                }}
+                override fun onPlaybackStateChanged(state:Int){
+                  if(state==androidx.media3.common.Player.STATE_ENDED&&!live&&current+1<urls.size)switchTo(current+1)
+                }
+                override fun onPlayerError(error:androidx.media3.common.PlaybackException){
+                  val token=++serial;waitingFrame=false
+                  if(live){
+                    sourceChannel()?.let{repository.mark(it,false)}
+                    if(sourceIndex+1<sources.size){sourceIndex++;notice("Alternatif kaynak aranıyor…",true);handler.postDelayed({if(engine===e&&serial==token)beginSource()},500)}
+                    else{id()?.let{failed.add(it)};notice("Kanal açılamadı; listeden geçici olarak çıkarıldı.",true)}
+                  }else if(attempts<2&&currentUrl.startsWith("https://")){attempts++;handler.postDelayed({if(engine===e&&serial==token){e.prepare();e.play()}},1500L*attempts)}
+                  else notice("Yayın açılamadı. Yeniden deneyin.",true)
+                }
+              })
+              val touch=View(this).apply{contentDescription="Çift dokun veya iki saniye basılı tut: gezinme";isClickable=true}
+              surface.addView(touch,FrameLayout.LayoutParams(-1,-1));message.bringToFront()
+              val audio=getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+              var x=0f;var y=0f;var startVolume=0;var startBrightness=.5f
+              touch.setOnTouchListener{v,event->when(event.actionMasked){
+                  MotionEvent.ACTION_DOWN->{x=event.x;y=event.y;startVolume=audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);startBrightness=window.attributes.screenBrightness.takeIf{it>=0f}?:(android.provider.Settings.System.getInt(contentResolver,android.provider.Settings.System.SCREEN_BRIGHTNESS,128)/255f);true}
+                  MotionEvent.ACTION_UP->{val dx=event.x-x;val dy=event.y-y;val ax=kotlin.math.abs(dx);val ay=kotlin.math.abs(dy);val zone=x/v.width.coerceAtLeast(1)
+                    when{
+                      ax>dp(55)&&ax>ay*1.3f&&urls.size>1->step(if(dx>0)1 else -1)
+                      ay>dp(45)&&ay>ax*1.3f->{val delta=-dy/v.height.coerceAtLeast(1)
+                          if(zone<.33f){val a=window.attributes;a.screenBrightness=(startBrightness+delta).coerceIn(.05f,1f);window.attributes=a}
+                          else if(zone>.67f){val max=audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);runCatching{audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,(startVolume+delta*max).toInt().coerceIn(0,max),android.media.AudioManager.FLAG_SHOW_UI)}}
+                          else if(dy<0&&live)showList()
+                      }
+                    };true}
+                  else->true
+              }}
+              updateMenu={installPlayerMenu()};switchTo(current)
+            }
+            private fun approvedChannels():List<Channel>{
+              val entries=tvGroups.ifEmpty{repository.cached()}
+              val playable=entries.mapNotNull{repository.best(it)}
+              return lineup.apply(playable,{AyazTvIdentity.id(it.title)},{it.title})
+            }
+            private fun saveApproved(value:AyazLineup16):Boolean{
+              if(!lineupStore.save(value)){toast("Kanal düzeni kaydedilemedi");return false}
+              lineup=value
+              backupPrefs.getString("uri",null)?.let{writeBackup(Uri.parse(it),value,false)}
+              return true
+            }
+            private fun writeBackup(uri:Uri,value:AyazLineup16,announce:Boolean){
+              val bytes=AyazLineup16.encode(value).toByteArray(Charsets.UTF_8)
+              backupExecutor.execute{
+                val result=runCatching{contentResolver.openOutputStream(uri,"wt")?.use{it.write(bytes);it.flush()}?:error("Yedek açılamadı")}
+                runOnUiThread{if(!isDestroyed){if(result.isFailure)toast("Yedek yazılamadı; konumu yeniden seçin")else if(announce)toast("Onaylı kanal listeniz yedeklendi")}}
+              }
+            }
+            private fun restorePicker(){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),71)}
+            private fun backupMenu(){
+              AlertDialog.Builder(this).setTitle("AYAZ kanal listesi yedeği").setItems(arrayOf("Kalıcı JSON yedeği oluştur / otomatik güncelle","Önceki yedeği geri yükle","Otomatik yedek bağlantısını ayır")){_,i->
+                when(i){
+                  0->startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"ANDRO_LEVO_AYAZ_BACKUP.json").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),70)
+                  1->restorePicker()
+                  2->{val old=backupPrefs.getString("uri",null);backupPrefs.edit().remove("uri").apply();if(old!=null)runCatching{contentResolver.releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)};toast("Yedek dosyası silinmedi")}
+                }
+              }.setNegativeButton("Kapat",null).show()
+            }
+            private fun offerRestore(){
+              if(lineupStore.hasProfile()||backupPrefs.getBoolean("offered",false))return
+              backupPrefs.edit().putBoolean("offered",true).apply()
+              AlertDialog.Builder(this).setTitle("Önceki onaylı kanal listeniz var mı?").setMessage("Daha önce AYAZ yedeği aldıysanız eski listenizi geri yükleyebilirsiniz.").setPositiveButton("Yedek seç"){_,_->restorePicker()}.setNegativeButton("Yeni liste",null).show()
+            }
+            private fun readDocument(uri:Uri,max:Int):String{
+              val stream=contentResolver.openInputStream(uri)?:error("Dosya açılamadı")
+              return stream.use{input->val out=java.io.ByteArrayOutputStream();val b=ByteArray(16384);while(true){val n=input.read(b);if(n<0)break;require(out.size()+n<=max);out.write(b,0,n)};out.toString("UTF-8")}
+            }
+            private fun handleAyazResult(r:Int,c:Int,d:Intent?):Boolean{
+              if(r !in 70..72)return false
+              if(c!=RESULT_OK)return true
+              val result=d?:return true;val uri=result.data?:return true
+              when(r){
+                70->{
+                  val flags=result.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                  val persistent=runCatching{contentResolver.takePersistableUriPermission(uri,flags);(flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=0}.getOrDefault(false)
+                  if(persistent)backupPrefs.edit().putString("uri",uri.toString()).apply()else toast("Belge sağlayıcısı kalıcı izin vermedi; tek seferlik yedek deneniyor")
+                  writeBackup(uri,lineup,true)
+                }
+                71->backupExecutor.execute{
+                  val restored=runCatching{AyazLineup16.decode(readDocument(uri,2_000_000))}
+                  runOnUiThread{if(!isDestroyed)restored.onSuccess{s->
+                    AlertDialog.Builder(this).setTitle("Önceki kanal düzeni bulundu").setMessage("${s.order.size} kanal sırası geri yüklensin mi?").setPositiveButton("Geri yükle ve onayla"){_,_->if(saveApproved(s)){toast("Kanal listeniz geri yüklendi");showUnified(false)}}.setNegativeButton("Vazgeç",null).show()
+                  }.onFailure{toast("Bozuk veya uyumsuz yedek; mevcut onaylı liste korundu")}}
+                }
+                72->backupExecutor.execute{
+                  val imported=runCatching{AyazM3u.parse(readDocument(uri,5_000_000)).also{require(it.isNotEmpty())}}
+                  runOnUiThread{if(!isDestroyed)imported.onSuccess{list->
+                    if(repository.addManual(list)){toast("${list.size} yetkili yayın adayı eklendi; görüntü testi yapılacak");showUnified(false)}else toast("Kaynaklar kaydedilemedi")
+                  }.onFailure{toast("Geçerli HTTPS M3U yayını bulunamadı")}}
+                }
+              };return true
+            }
+            private fun addTvSource(){
+              AlertDialog.Builder(this).setTitle("Yetkili TV yayın kaynağı").setItems(arrayOf("M3U dosyası içe aktar","HTTPS yayın adresi ekle")){_,i->
+                if(i==0)startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),72)
+                else ask("Kanal adı"){name->ask("İzlemeye yetkili olduğunuz HTTPS yayın adresi"){url->
+                  if(name.isNotBlank()&&AyazTvIdentity.allowed(url.trim())&&repository.addManual(listOf(Channel(AyazTvIdentity.title(name),url.trim(),"Kişisel")))){toast("Aday eklendi; yalnız görüntü testi başarılı olursa listede görünür");showUnified(false)}
+                  else toast("Geçerli kanal adı ve HTTPS yayın adresi gerekli")
+                }}
+              }.show()
+            }
+            private fun openLineupEditor(focusId:String?=null,onSaved:()->Unit){
+              val playable=AyazTvIdentity.alphabet(tvGroups.mapNotNull{entry->repository.best(entry)?.let{entry to it}}){it.first.title}
+              if(playable.isEmpty()){toast("Önce görüntü testi tamamlanan kanalların bulunması gerekiyor");return}
+              val byId=playable.associateBy{it.first.id}
+              // Draft only. Even unavailable, previously approved IDs keep their relative positions.
+              val draft=(lineup.order+playable.map{it.first.id}).distinct().toMutableList()
+              val selected=(if(lineup.approved)lineup.order else playable.map{it.first.id}).toMutableSet()
+              val favorites=lineup.favorites.toMutableSet()
+              val container=LinearLayout(this).apply{orientation=1;setPadding(dp(8),dp(8),dp(8),dp(6))}
+              val info=TextView(this).apply{textSize=13f;setTextColor(Color.WHITE);setPadding(dp(6),dp(5),dp(6),dp(8))}
+              container.addView(info)
+              val list=ListView(this).apply{dividerHeight=dp(1);setBackgroundColor(0xff141d25.toInt())}
+              container.addView(list,LinearLayout.LayoutParams(-1,dp(if(landscape())240 else 370)))
+              lateinit var adapter:BaseAdapter
+              fun displayIds()=draft.filter{it in byId}
+              fun displayInfo(){
+                info.text="${selected.size} seçili • ${favorites.count{it in selected}} favori\nKanalı dahil etmek için işaretleyin, oklarla taşıyın. Onaylamadan hiçbir değişiklik kaydedilmez."
+                adapter.notifyDataSetChanged()
+              }
+              fun move(id:String,newPos:Int){
+                val ids=displayIds();if(ids.isEmpty()||id !in ids)return
+                val targetId=ids[newPos.coerceIn(ids.indices)]
+                if(targetId==id)return
+                val target=draft.indexOf(targetId);draft.remove(id);draft.add(target.coerceAtMost(draft.size),id);displayInfo()
+              }
+              adapter=object:BaseAdapter(){
+                override fun getCount()=displayIds().size
+                override fun getItem(position:Int)=displayIds()[position]
+                override fun getItemId(position:Int)=position.toLong()
+                override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
+                  val id=getItem(position);val entry=byId.getValue(id).first;val count=displayIds().size
+                  val row=LinearLayout(this@MainActivity).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(1),dp(4),dp(1),dp(4));setBackgroundColor(if(position%2==0)0xff1b2934.toInt() else 0xff141d25.toInt())}
+                  val check=CheckBox(this@MainActivity).apply{isChecked=id in selected;contentDescription="Kanalı listeye dahil et: "+entry.title;setButtonTintList(android.content.res.ColorStateList.valueOf(0xffabdce9.toInt()));setOnCheckedChangeListener{_,checked->if(checked)selected.add(id)else{selected.remove(id);favorites.remove(id)};displayInfo()}}
+                  row.addView(check,LinearLayout.LayoutParams(dp(42),dp(52)))
+                  val text=TextView(this@MainActivity).apply{text="${position+1}. ${entry.title}";setTextColor(Color.WHITE);textSize=14f;maxLines=2;setOnClickListener{ask("Yeni sıra numarası (1–${count})",(position+1).toString()){n->val new=n.toIntOrNull();if(new!=null&&new in 1..count)move(id,new-1)else toast("Geçerli sıra numarası girin")}}}
+                  row.addView(text,LinearLayout.LayoutParams(0,-2,1f))
+                  val star=this@MainActivity.ayazButton(AyazAction(if(id in favorites)"star_on" else "star","Favori"){if(!favorites.add(id))favorites.remove(id)else selected.add(id);displayInfo()})
+                  row.addView(star,LinearLayout.LayoutParams(dp(52),dp(52)))
+                  row.addView(this@MainActivity.ayazButton(AyazAction("up","Yukarı taşı"){move(id,position-1)}),LinearLayout.LayoutParams(dp(52),dp(52)).apply{leftMargin=dp(2)})
+                  row.addView(this@MainActivity.ayazButton(AyazAction("down","Aşağı taşı"){move(id,position+1)}),LinearLayout.LayoutParams(dp(52),dp(52)).apply{leftMargin=dp(2)})
+                  return row
+                }
+              }
+              list.adapter=adapter;displayInfo()
+              val dialog=AlertDialog.Builder(this).setTitle("Kanal sırası ve özel liste").setView(container).setPositiveButton("Kaydet ve onayla",null).setNeutralButton("Tümünü seç",null).setNegativeButton("İptal",null).create()
+              dialog.setOnShowListener{
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{selected.addAll(displayIds());displayInfo()}
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                  val order=draft.filter{it in selected};val value=AyazLineup16(true,order,favorites.filter{it in selected}.toSet())
+                  AlertDialog.Builder(this).setTitle("Kanal sırası onaylansın mı?").setMessage("${order.size} kayıt özel listenizde kalacak. Yeni bulunan kanallar siz eklemeyi onaylayana kadar bu listeye kendiliğinden girmez.")
+                    .setPositiveButton("Onayla"){_,_->if(saveApproved(value)){dialog.dismiss();toast("Onayladığınız kanal listesi hatırlanacak");onSaved()}}
+                    .setNegativeButton("Geri",null).show()
+                }
+                if(focusId!=null){val pos=displayIds().indexOf(focusId);if(pos>=0)list.setSelection(pos)}
+              }
+              dialog.show()
+            }
+          
+            private fun showUnified(satelliteEntry:Boolean=false,force:Boolean=false){
+              val p=section(if(satelliteEntry)"TÜRKSAT / TV" else "TV / TÜRKSAT")
+              val token=generation
+              tvGroups=repository.cached()
+              var filter="Tümü";var q="";var checked=0;var total=tvGroups.size;var scanMessage="Yayın adayları aranıyor… Çift dokunarak menüyü açın."
+              val banner=TextView(this).apply{textSize=12f;setTextColor(0xffc8d6dd.toInt());setPadding(dp(10),dp(6),dp(10),dp(4));maxLines=3}
+              p.addView(banner)
+              val search=EditText(this).apply{hint="Kanal ara";setSingleLine(true)}
+              p.addView(search,LinearLayout.LayoutParams(-1,dp(48)))
+              val list=ListView(this).apply{dividerHeight=dp(1);setBackgroundColor(0xff141619.toInt())}
+              p.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+              var visible=listOf<Channel>()
+              lateinit var adapter:BaseAdapter
+              fun render(){
+                val all=tvGroups.mapNotNull{repository.best(it)}
+                val ordered=lineup.apply(all,{AyazTvIdentity.id(it.title)},{it.title})
+                val matched=tvGroups.filter{it.satellite}.map{it.id}.toSet()
+                visible=ordered.filter{c->
+                  val id=AyazTvIdentity.id(c.title)
+                  (q.isBlank()||AyazTvIdentity.fold(c.title).contains(AyazTvIdentity.fold(q)))&&when(filter){
+                    "TÜRKSAT"->id in matched;"Favoriler"->id in lineup.favorites;else->true
+                  }
+                }
+                val added=if(lineup.approved)all.count{AyazTvIdentity.id(it.title) !in lineup.order}else 0
+                banner.text="${visible.size} izlenebilir kanal • ${if(lineup.approved)"Onaylı sıra" else "A–Z"} • $filter\n$scanMessage • $checked/$total kanal grubu incelendi"+if(added>0)" • $added yeni kanal düzenleme menüsünde" else ""
+                adapter.notifyDataSetChanged()
+              }
+              adapter=object:BaseAdapter(){
+                override fun getCount()=visible.size
+                override fun getItem(position:Int)=visible[position]
+                override fun getItemId(position:Int)=position.toLong()
+                override fun getView(position:Int,convertView:View?,parent:ViewGroup):View{
+                  val c=getItem(position);val id=AyazTvIdentity.id(c.title)
+                  val row=LinearLayout(this@MainActivity).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(8),dp(5),dp(8),dp(5))}
+                  val badge=FrameLayout(this@MainActivity)
+                  val fallback=label(c.title.split(Regex("\\s+")).take(2).joinToString(""){it.take(1)}.uppercase(AyazTvIdentity.locale),15f,0xffd6f5ff.toInt(),true).apply{gravity=Gravity.CENTER;background=bg(0xff233b4c.toInt(),0xff18232e.toInt(),10)}
+                  badge.addView(fallback,FrameLayout.LayoutParams(-1,-1))
+                  if(c.logo.isNotBlank()){val img=ImageView(this@MainActivity).apply{scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription=c.title};badge.addView(img,FrameLayout.LayoutParams(-1,-1));com.bumptech.glide.Glide.with(this@MainActivity).load(c.logo).fitCenter().into(img)}
+                  row.addView(badge,LinearLayout.LayoutParams(dp(72),dp(54)))
+                  val text=LinearLayout(this@MainActivity).apply{orientation=1;setPadding(dp(10),0,0,0)}
+                  text.addView(label("${position+1}. ${c.title}",16f,Color.WHITE,true))
+                  val match=tvGroups.firstOrNull{it.id==id}?.satellite==true
+                  text.addView(label(if(match)"TÜRKSAT • Görüntü testi başarılı" else "IPTV • Görüntü testi başarılı",12f,0xffa5d6b9.toInt()))
+                  row.addView(text,LinearLayout.LayoutParams(0,-2,1f))
+                  if(id in lineup.favorites)row.addView(AyazIcon(this@MainActivity,"star_on",gold),LinearLayout.LayoutParams(dp(52),dp(52)))
+                  return row
+                }
+              }
+              list.adapter=adapter
+              list.setOnItemClickListener{_,_,position,_->
+                val c=visible.getOrNull(position)?:return@setOnItemClickListener
+                val queue=approvedChannels();val at=queue.indexOfFirst{AyazTvIdentity.id(it.title)==AyazTvIdentity.id(c.title)}
+                pendingChannelClick?.let{handler.removeCallbacks(it)}
+                if(at>=0){
+                  val launch=Runnable{pendingChannelClick=null;if(generation==token&&!isDestroyed)showPlayer(queue.map{it.url},at,false,queue)}
+                  pendingChannelClick=launch;handler.postDelayed(launch,AyazNavSpec.DOUBLE_TAP_MS+80)
+                }
+              }
+              search.addTextChangedListener(object:android.text.TextWatcher{
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){q=s.toString();render()}
+                override fun afterTextChanged(s:android.text.Editable?){}
+              })
+              installActions(baseActions()+listOf(
+                AyazAction("sort","Kanal listesi ve sıralamayı düzenle"){openLineupEditor{render()}},
+                AyazAction("filter","TV / Türksat / Favoriler"){val a=arrayOf("Tümü","TÜRKSAT","Favoriler");AlertDialog.Builder(this).setItems(a){_,i->filter=a[i];render()}.show()},
+                AyazAction("refresh","Yayınları tekrar denetle"){showUnified(satelliteEntry,true)},
+                AyazAction("plus","Yetkili M3U yayın ekle"){addTvSource()},
+                AyazAction("backup","Onaylı listeyi yedekle / geri yükle"){backupMenu()}
+              ))
+              render()
+              fun scan(recheck:Boolean){
+                if(!foreground||generation!=token||isDestroyed)return
+                // prioritize the already approved IDs, then test remaining candidate groups in alphabetical order
+                val byId=tvGroups.associateBy{it.id}
+                val prioritized=(lineup.order.mapNotNull{byId[it]}+tvGroups).distinctBy{it.id}
+                scanner.start(prioritized,recheck){done,count->if(!isDestroyed&&generation==token){checked=done;total=count;scanMessage=if(done==count)"Görüntü denetimi tamamlandı" else "Sessiz görüntü denetimi sürüyor";render()}}
+              }
+              resumeScan={if(!scanner.running)scan(false)}
+              if(tvGroups.isNotEmpty()&&!force)scan(false)
+              repository.refresh(force){groups,status->
+                if(!isDestroyed&&generation==token){
+                  tvGroups=groups;total=groups.size;scanMessage=status;render();scan(force)
+                }
+              }
+              handler.post{if(generation==token&&!isFinishing)offerRestore()}
+            }
+            private fun showCatalog(radioMode:Boolean, force:Boolean=false){
+              if(!radioMode){showUnified(false,force);return}
+              val p=section(if(radioMode)"Radyo" else "TV / IPTV"); val token=generation
+              val cache=getSharedPreferences("catalog",0); val key=if(radioMode)"radio" else "tv"
+              val search=EditText(this).apply{hint="Kanal ara";setSingleLine(true)};p.addView(search)
+              var alphabetical=false;var category="Tümü";var channels=listOf<Channel>()
+              val rows=LinearLayout(this).apply{orientation=1};val scroll=ScrollView(this);scroll.addView(rows);p.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+              fun render(){rows.removeAllViews();val collator=java.text.Collator.getInstance(java.util.Locale("tr","TR"));val ordered=channels.sortedWith(Comparator{a,b->val n=if(alphabetical)0 else usage.getLong(b.url,0).compareTo(usage.getLong(a.url,0));if(n!=0)n else collator.compare(a.title,b.title)});val visible=ordered.filter{(category=="Tümü"||it.group==category)&&it.title.contains(search.text.toString(),true)};if(visible.isEmpty())rows.addView(label("Kanal bulunamadı",16f));visible.forEachIndexed{i,c->val row=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(8),dp(5),dp(8),dp(5));setOnClickListener{showPlayer(visible.map{it.url},i,radioMode,if(radioMode)emptyList() else visible)}};val image=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription=c.title};val fallback=if(radioMode)android.R.drawable.ic_media_play else android.R.drawable.ic_menu_slideshow;image.setImageResource(fallback);if(c.logo.startsWith("https://"))com.bumptech.glide.Glide.with(this@MainActivity).load(c.logo).placeholder(fallback).error(fallback).fitCenter().into(image);row.addView(image,LinearLayout.LayoutParams(dp(72),dp(56)));row.addView(label(c.title+" · "+usage.getLong(c.url,0),16f).apply{setPadding(dp(12),0,0,0)},LinearLayout.LayoutParams(0,-2,1f));rows.addView(row)}}
+              installActions(baseActions()+listOf(
+                AyazAction("sort","A-Z / Popüler"){alphabetical=!alphabetical;render()},
+                AyazAction("filter","Kategori"){val groups=(listOf("Tümü")+channels.map{it.group}.distinct().sorted()).toTypedArray();AlertDialog.Builder(this).setItems(groups){_,i->category=groups[i];render()}.show()},
+                AyazAction("refresh","Yenile"){showCatalog(radioMode,true)},
+                AyazAction("plus","HTTPS radyo yayını ekle"){ask("HTTPS yayın adresi"){u->if(u.startsWith("https://")){ask("Kanal adı"){n->cache.edit().putString("custom_"+key,cache.getString("custom_"+key,"").orEmpty()+"\n#EXTINF:-1,"+n.replace('\n',' ')+"\n"+u).apply();showCatalog(radioMode)}}else toast("HTTPS gerekli")}}
+              ))
+              search.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){render()};override fun afterTextChanged(s:android.text.Editable?) {}})
+              rows.addView(label("Kanallar yükleniyor…",16f))
+              Thread{val old=cache.getString(key,"").orEmpty();val raw=if(!force&&old.isNotBlank()&&System.currentTimeMillis()-cache.getLong(key+"_time",0)<86400000L)old else runCatching{java.net.URL(if(radioMode)"https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/TR?hidebroken=true&limit=1000" else "https://iptv-org.github.io/iptv/countries/tr.m3u").openConnection().apply{connectTimeout=10000;readTimeout=15000}.getInputStream().bufferedReader().use{it.readText()}.also{require(it.isNotBlank());if(radioMode)org.json.JSONArray(it) else require(M3uParser.parse(it).isNotEmpty());cache.edit().putString(key,it).putLong(key+"_time",System.currentTimeMillis()).apply()}}.getOrDefault(old)
+              val parsed=runCatching{if(radioMode){val a=org.json.JSONArray(raw);(0 until a.length()).map{val o=a.getJSONObject(it);Channel(o.optString("name"),o.optString("url_resolved"),"Radyo",o.optString("favicon"))}}else M3uParser.parse(raw)}.getOrDefault(emptyList())+M3uParser.parse(cache.getString("custom_"+key,"").orEmpty()+if(radioMode)"" else "\n"+cache.getString("custom","").orEmpty())
+              runOnUiThread{if(!isDestroyed&&generation==token){channels=parsed.filter{it.url.startsWith("https://")&&it.title.isNotBlank()}.distinctBy{it.url}.sortedByDescending{it.logo.startsWith("https://")}.distinctBy{java.text.Normalizer.normalize(it.title.trim().lowercase(java.util.Locale("tr","TR")),java.text.Normalizer.Form.NFKC) };render()}}}.start()
+            }
+            override fun onBackPressed(){if(customVideo!=null){closeVideo()}else if(full){fullscreen(false)}else if(browser?.canGoBack()==true){browser?.goBack()}else if(panel!=null){home()}else super.onBackPressed()}
+            override fun onResume(){super.onResume();foreground=true;browser?.onResume();resumeScan?.invoke()}
+            override fun onStop(){foreground=false;scanner.stop();if(::ayazNav.isInitialized)ayazNav.pause();engine?.pause();browser?.onPause();super.onStop()}
+            override fun onConfigurationChanged(c:android.content.res.Configuration){super.onConfigurationChanged(c);if(panel==null)recreate() else {if(!landscape()&&customVideo!=null)closeVideo();fullscreen(full);host.requestLayout();ayazNav.reflow()}}
+            override fun onDestroy(){clearPanel();handler.removeCallbacksAndMessages(null);backupExecutor.shutdown();super.onDestroy()}
+          }''')
+          put('app/src/main/java/com/androleve/auto/VideoPlayerActivity.kt',r'''package com.androleve.auto
+          import android.app.Activity
+          import android.os.Bundle
+          import android.view.*
+          import android.widget.FrameLayout
+          import androidx.media3.common.MediaItem
+          import androidx.media3.exoplayer.ExoPlayer
+          import androidx.media3.ui.PlayerView
+          class VideoPlayerActivity:Activity(){private var player:ExoPlayer?=null;private var nav:AyazNavigation?=null;private var full=false
+          private var x=0f;private var y=0f
+          override fun onCreate(b:Bundle?){super.onCreate(b);val root=FrameLayout(this);val view=PlayerView(this).apply{useController=false};root.addView(view,FrameLayout.LayoutParams(-1,-1));setContentView(root);nav=AyazNavigation(this,root){getSharedPreferences("cockpit",0).getBoolean("ayaz_navigation_always",false)};val url=intent.getStringExtra("url").orEmpty();val queue=intent.getStringArrayListExtra("queue").orEmpty();val urls=if(url in queue)queue else listOf(url);player=ExoPlayer.Builder(this).build().also{view.player=it;it.setMediaItems(urls.map{u->MediaItem.fromUri(u)},urls.indexOf(url).coerceAtLeast(0),0L);it.prepare();it.play()};controls()}
+          private fun step(delta:Int){player?.let{p->val n=p.mediaItemCount;if(n>1){p.seekToDefaultPosition((p.currentMediaItemIndex+delta+n)%n);p.prepare();p.play()}}}
+          private fun controls(){nav?.install(listOf(AyazAction("home","Kokpit"){finish()},AyazAction("previous","Önceki"){step(-1)},AyazAction("next","Sonraki"){step(1)},AyazAction(if(player?.isPlaying==true)"pause" else "play","Oynat / duraklat"){player?.let{if(it.isPlaying)it.pause()else it.play()};controls()},AyazAction(if(full)"restore" else "full","Tam ekran"){full=!full;window.decorView.systemUiVisibility=if(full)5894 else 0;controls()}))}
+          override fun dispatchTouchEvent(e:android.view.MotionEvent):Boolean{if(nav?.observe(e)==true){val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle();return true};when(e.actionMasked){android.view.MotionEvent.ACTION_DOWN->{x=e.x;y=e.y};android.view.MotionEvent.ACTION_UP->{val dx=e.x-x;val dy=e.y-y;if(kotlin.math.abs(dx)>100*resources.displayMetrics.density && kotlin.math.abs(dx)>2*kotlin.math.abs(dy)){player?.let{p->val n=p.mediaItemCount;if(n>1){p.seekToDefaultPosition((p.currentMediaItemIndex+(if(dx<0)1 else n-1))%n);p.prepare();p.play()}};val cancel=android.view.MotionEvent.obtain(e);cancel.action=android.view.MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle();return true}}};return super.dispatchTouchEvent(e)}
+          override fun onStop(){nav?.pause();player?.pause();super.onStop()};override fun onDestroy(){nav?.clear();player?.release();super.onDestroy()}}''')
+          put('app/src/main/java/com/androleve/auto/VlcActivity.kt',r'''package com.androleve.auto
+          import android.app.Activity
+          import android.os.Bundle
+          import android.net.Uri
+          import android.widget.*
+          import android.view.*
+          import org.videolan.libvlc.LibVLC
+          import org.videolan.libvlc.Media
+          import org.videolan.libvlc.MediaPlayer
+          import org.videolan.libvlc.util.VLCVideoLayout
+          class VlcActivity: Activity() {
+           private var nav:AyazNavigation?=null
+           private var full=false
+           private var lib:LibVLC?=null
+           private var player:MediaPlayer?=null
+           override fun onCreate(state:Bundle?){
+            super.onCreate(state)
+            val uri=Uri.parse(intent.getStringExtra("url").orEmpty())
+            if(uri.scheme !in listOf("https","content")){finish();return}
+            val root=FrameLayout(this);val video=VLCVideoLayout(this);root.addView(video,FrameLayout.LayoutParams(-1,-1));setContentView(root)
+            nav=AyazNavigation(this,root){getSharedPreferences("cockpit",0).getBoolean("ayaz_navigation_always",false)}
+            fun controls(){nav?.install(listOf(AyazAction("home","Kokpit"){finish()},AyazAction("back","Geri"){finish()},AyazAction(if(player?.isPlaying==true)"pause" else "play","Oynat / duraklat"){player?.let{if(it.isPlaying)it.pause() else it.play()};controls()},AyazAction(if(full)"restore" else "full","Tam ekran"){full=!full;window.decorView.systemUiVisibility=if(full)5894 else 0;controls()}))}
+            controls();root.addOnLayoutChangeListener{_,l,_,r,_,ol,_,orr,_->if(r-l!=orr-ol)nav?.reflow()}
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            try{val l=LibVLC(this,arrayListOf<String>());lib=l;val p=MediaPlayer(l);player=p;p.attachViews(video,null,true,false);val m=Media(l,uri);try{m.setHWDecoderEnabled(true,false);p.media=m}finally{m.release()};p.setEventListener{event->if(event.type==MediaPlayer.Event.EncounteredError)runOnUiThread{Toast.makeText(this,"VLC yayını açamadı",Toast.LENGTH_LONG).show()}};p.play()}catch(e:Exception){Toast.makeText(this,"VLC başlatılamadı",Toast.LENGTH_LONG).show();finish()}
+           }
+           override fun dispatchTouchEvent(e:MotionEvent):Boolean{if(nav?.observe(e)==true){val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle();return true};return super.dispatchTouchEvent(e)}
+           override fun onStop(){nav?.pause();player?.pause();super.onStop()}
+           override fun onDestroy(){nav?.clear();player?.let{runCatching{it.stop()};runCatching{it.detachViews()};it.release()};player=null;lib?.release();lib=null;super.onDestroy()}
+          }''')
+          put('app/src/main/java/com/androleve/auto/WebMediaActivity.kt',r'''package com.androleve.auto
+          import android.app.Activity
+          import android.os.Bundle
+          import android.view.*
+          import android.widget.FrameLayout
+          import android.webkit.*
+          class WebMediaActivity:Activity(){private lateinit var web:WebView;private var nav:AyazNavigation?=null;private var full=false
+          override fun onCreate(b:Bundle?){super.onCreate(b);web=WebView(this);val root=FrameLayout(this);root.addView(web,FrameLayout.LayoutParams(-1,-1));setContentView(root);nav=AyazNavigation(this,root){getSharedPreferences("cockpit",0).getBoolean("ayaz_navigation_always",false)};controls();web.settings.javaScriptEnabled=true;web.settings.domStorageEnabled=true;web.settings.allowFileAccess=false;web.settings.allowContentAccess=false;web.webViewClient=WebViewClient();val url=intent.getStringExtra("url").orEmpty();if(url.startsWith("https://"))web.loadUrl(url)}
+          private fun controls(){nav?.install(listOf(AyazAction("home","Kokpit"){finish()},AyazAction("back","Geri"){if(web.canGoBack())web.goBack()else finish()},AyazAction("forward","İleri"){if(web.canGoForward())web.goForward()},AyazAction("refresh","Yenile"){web.reload()},AyazAction(if(full)"restore" else "full","Tam ekran"){full=!full;window.decorView.systemUiVisibility=if(full)5894 else 0;controls()}))}
+          override fun dispatchTouchEvent(e:MotionEvent):Boolean{if(nav?.observe(e)==true){val cancel=MotionEvent.obtain(e);cancel.action=MotionEvent.ACTION_CANCEL;super.dispatchTouchEvent(cancel);cancel.recycle();return true};return super.dispatchTouchEvent(e)}
+          override fun onStop(){nav?.pause();super.onStop()}
+          override fun onDestroy(){nav?.clear();web.destroy();super.onDestroy()}}''')
+          put('app/src/main/res/drawable/ayaz_launcher_foreground.xml',r'''<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/ic_ayaz" android:inset="18dp"/>
+          ''')
+          put('app/src/main/res/drawable/ic_ayaz.xml',r'''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#081321" android:pathData="M0,0H108V108H0Z"/>
+            <path android:fillColor="#162C3B" android:strokeColor="#69D6EE" android:strokeWidth="2.4" android:pathData="M54,7L91,24V64Q91,86 54,101Q17,86 17,64V24Z"/>
+            <path android:fillColor="#0C1B29" android:pathData="M54,12L86,27V62Q86,82 54,95Q22,82 22,62V27Z"/>
+            <path android:fillColor="#C8F4FF" android:pathData="M29,42L54,20L79,42L65,38L54,28L43,38Z"/>
+            <path android:strokeColor="#5DD4EB" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M54,30V43M48,33L60,40M60,33L48,40"/>
+            <group android:scaleX="0.86" android:translateX="5.0">
+            <path android:fillType="evenOdd" android:fillColor="#D8F7FF" android:pathData="M23,71L30,49H36L43,71H37L36,66H29L28,71ZM30,61H35L32.5,54ZM42,49H48L53,58L58,49H64L56,63V71H50V63ZM62,71L69,49H75L82,71H76L75,66H68L67,71ZM69,61H74L71.5,54ZM83,49H96V54L88,66H96V71H81V66L89,54H83Z"/>
+            </group>
+            <path android:fillColor="#59D3EE" android:pathData="M30,77H78V79H30Z"/>
+            <path android:fillColor="#91AFC0" android:pathData="M41,83H67V85H41Z"/>
+          </vector>
+          ''')
+          put('app/src/main/res/drawable/ic_satellite.xml',r'''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24">
+           <path android:fillColor="#00000000" android:strokeColor="#8FE5FF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M3,3L19,19Q3,21 3,3M8,16L19,5M19,5L20,4M12,18V22M7,22H17"/>
+          </vector>
+          ''')
+          put('app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',r'''<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/ayaz_launcher_background"/>
+            <foreground android:drawable="@drawable/ayaz_launcher_foreground"/>
+          </adaptive-icon>
+          ''')
+          put('app/src/main/res/values/ayaz_colors.xml',r'''<resources><color name="ayaz_launcher_background">#081321</color></resources>
+          ''')
+          put('app/src/main/res/xml/automotive_app_desc.xml',r'''<automotiveApp><uses name="media"/></automotiveApp>''')
+          put('app/src/test/java/com/androleve/auto/AyazTvCatalogTest.kt',r'''package com.androleve.auto
+          
+          import org.junit.Assert.*
+          import org.junit.Test
+          
+          class AyazTvCatalogTest {
+              @Test fun mergesAlternativeQualityButNotRegionalChannels(){
+                  val input=listOf(Channel("TRT 1 HD","https://example.org/one"),Channel("TRT 1 (720p)","https://example.org/two"),Channel("TRT 1","https://example.org/one"),Channel("TRT 1 Avrupa","https://example.org/eu"))
+                  val items=AyazTvMerge.merge(input,mapOf(AyazTvIdentity.id("TRT 1") to "TRT 1"))
+                  assertEquals(2,items.size)
+                  val trt=items.first{it.satellite}
+                  assertEquals("TRT 1",trt.title)
+                  assertEquals(2,trt.sources.size)
+              }
+              @Test fun rejectsUnsupportedAndUnlicensedEntries(){
+                  val m3u="""#EXTM3U
+          #EXTINF:-1 tvg-logo="https://example.org/logo.png" group-title="News",News HD
+          https://example.org/news.m3u8
+          #EXTINF:-1,Insecure
+          http://example.org/test.m3u8
+          #EXTINF:-1,Restricted
+          #KODIPROP:inputstream.adaptive.license_key=example
+          https://example.org/restricted
+          #EXTINF:-1 group-title="Adult",Excluded
+          https://example.org/excluded
+          """
+                  val parsed=AyazM3u.parse(m3u)
+                  assertEquals(1,parsed.size)
+                  assertEquals("News",parsed[0].title)
+                  assertEquals("https://example.org/logo.png",parsed[0].logo)
+              }
+              @Test fun confirmedOrderPersistsWithoutSilentlyAddingNewChannels(){
+                  val a=Channel("A","https://example.org/a")
+                  val b=Channel("B","https://example.org/b")
+                  val c=Channel("C","https://example.org/c")
+                  val id:(Channel)->String={AyazTvIdentity.id(it.title)}
+                  val lineup=AyazLineup16(true,listOf(id(b),id(a)),setOf(id(a)))
+                  assertEquals(listOf(a),lineup.apply(listOf(a,c),id){it.title})
+                  assertEquals(listOf(b,a),lineup.apply(listOf(a,b,c),id){it.title})
+                  assertEquals(lineup,AyazLineup16.decode(AyazLineup16.encode(lineup)))
+                  assertEquals(listOf(a,b,c),AyazLineup16().apply(listOf(c,b,a),id){it.title})
+              }
+              @Test fun turkishAlphabetAndNavigationContract(){
+                  assertEquals(listOf("C","Ç","D","I","İ"),AyazTvIdentity.alphabet(listOf("İ","Ç","D","I","C")){it})
+                  assertEquals(52,AyazNavSpec.SIZE_DP)
+                  assertEquals(2000L,AyazNavSpec.HOLD_MS)
+                  assertEquals(500L,AyazNavSpec.HIDE_MS)
+                  assertEquals(350L,AyazNavSpec.DOUBLE_TAP_MS)
+                  assertEquals(5,AyazNavSpec.columns(360,9))
+              }
+              @Test fun corruptBackupIsRejected(){
+                  val data=AyazLineup16.encode(AyazLineup16(true,listOf("tv:A")))
+                  val corrupt=data.replaceFirst(Regex("[a-f0-9]{64}"),"0".repeat(64))
+                  assertTrue(runCatching{AyazLineup16.decode(corrupt)}.isFailure)
+              }
+          }
+          ''')
+          put('app/src/test/java/com/androleve/auto/M3uParserTest.kt',r'''package com.androleve.auto
+          import org.junit.Test
+          import org.junit.Assert.*
+          class M3uParserTest {@Test fun parses(){assertEquals(listOf(Channel("Test","https://example.org/live")),M3uParser.parse("#EXTM3U\n#EXTINF:-1,Test\nhttps://example.org/live"))};@Test fun empty(){assertTrue(M3uParser.parse("#EXTM3U").isEmpty())}}''')
+          put('build.gradle.kts',r'''plugins { id("com.android.application") version "8.5.2" apply false; id("org.jetbrains.kotlin.android") version "1.9.24" apply false }''')
+          put('gradle.properties',r'''android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          ''')
+          put('settings.gradle.kts',r'''pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = "AndroLevo"
+          include(":app")''')
+          rows=json.loads(Path("app/src/main/assets/ayaz_turksat_names.json").read_text(encoding="utf-8"))
+          assert len(rows)==734
+          assert sum(r["format"]!="RD" for r in rows)==532
+          for xml in Path("app/src/main").rglob("*.xml"): ET.parse(xml)
+          assert "libvlc-all:3.6.5" in Path("app/build.gradle.kts").read_text()
+          assert "versionCode = 181" in Path("app/build.gradle.kts").read_text()
+          assert "onRenderedFirstFrame" in 
